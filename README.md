@@ -19,7 +19,7 @@
 
 ## 1. Server
 
-Il server deve restare sempre acceso. **Non hai un PC acceso 24 ore su 24?** Mettilo online su Railway o Fly.io seguendo [`SERVER-ONLINE.md`](SERVER-ONLINE.md): bastano pochi dollari al mese, nessun computer a casa.
+Il server deve restare sempre acceso. **Non hai un PC acceso 24 ore su 24?** Mettilo online **gratis su Cloudflare** (oppure su Railway o Fly.io) seguendo [`SERVER-ONLINE.md`](SERVER-ONLINE.md): nessun computer a casa.
 
 ### Con Docker
 
@@ -123,7 +123,7 @@ I Guardiani non convalidano le missioni e non vedono grafici né interventi.
 
 **WhatsApp.** Sulle richieste di aiuto, sulle evocazioni e sulle missioni dichiarate compare "💬 WhatsApp": apre la chat con il testo già pronto. Se c'è una foto, l'app usa la condivisione di Android, dove scegli WhatsApp e il contatto. L'app non invia nulla da sola.
 
-**Foto.** Facoltative, scelte dal ragazzo. Prima del caricamento il telefono le riduce a 1280 px e le ricodifica in JPEG, il che elimina i metadati EXIF (posizione GPS compresa). Il server accetta solo JPEG, PNG o WebP fino a 2,5 MB, ne controlla il contenuto, le salva con un nome casuale leggibile solo dal servizio e le cancella dopo 7 giorni (impostazione `photo_days`). Si vedono solo dopo l'accesso, mai con un link pubblico.
+**Foto.** Facoltative, scelte dal ragazzo. Prima del caricamento il telefono le riduce a 1280 px e le ricodifica in JPEG, il che elimina i metadati EXIF (posizione GPS compresa). Il server accetta solo JPEG, PNG o WebP fino a 1,9 MB, ne controlla il contenuto, le salva nel database con un nome casuale e le cancella dopo 7 giorni (impostazione `photo_days`). Si vedono solo dopo l'accesso, mai con un link pubblico.
 
 ## 7. Pubblicazione sul Play Store
 
@@ -131,15 +131,15 @@ I Guardiani non convalidano le missioni e non vedono grafici né interventi.
 
 ## Sicurezza e privacy
 
-- Dati solo sul tuo server (SQLite). Nessun servizio esterno oltre a quelli che attivi tu.
-- PIN e password con **scrypt**. Sessioni web con cookie `HttpOnly` + `SameSite=Strict`; app Android con token Bearer (90 giorni). Sul server i token sono salvati solo come hash SHA-256.
+- Dati solo sul tuo server (SQLite, oppure il Durable Object Cloudflare vincolato all'UE). Nessun servizio esterno oltre a quelli che attivi tu.
+- PIN e password con **PBKDF2-SHA256** (sale casuale; gli hash scrypt delle prime versioni restano validi). Sessioni web con cookie `HttpOnly` + `SameSite=Strict`; app Android con token Bearer (90 giorni). Sul server i token sono salvati solo come hash SHA-256.
 - Accesso Google: verifica di firma, `aud` ed email verificata lato server, con allowlist degli account associati ai profili.
 - CSRF: header `X-DQ` obbligatorio sulle richieste che modificano dati. CORS solo per l'origine locale dell'app Android.
 - Blocco progressivo dopo 5 tentativi errati (PIN e Google). CSP restrittiva: `accounts.google.com` è ammesso solo per il pulsante di accesso.
 - Primo avvio protetto da un codice stampato nel log.
 - Push web cifrate end-to-end (VAPID). A FCM, Voice Monkey e Home Assistant arrivano solo titolo e testo dell'avviso (nome e missione): se preferisci, usa un soprannome.
 - Nessun dato di una famiglia reale nel codice: nome della famiglia, membri e missioni si creano al primo avvio. La demo usa una famiglia di fantasia e numeri di telefono della serie riservata alla finzione (+44 7700 900xxx).
-- Foto: ricodificate sul telefono (niente EXIF/GPS), controllate dal server, salvate con permessi `0600` e cancellate dopo 7 giorni.
+- Foto: ricodificate sul telefono (niente EXIF/GPS), controllate dal server, salvate nel database (mai con un link pubblico) e cancellate dopo 7 giorni.
 - La firma dell'APK sta nei segreti di GitHub, mai nel codice. Dipendenze senza vulnerabilità note (`npm audit`: `protobufjs` è forzato a una versione corretta per la libreria Cast).
 
 ## Backup
@@ -156,7 +156,9 @@ Il nome del volume dipende dalla cartella del progetto: verificalo con `docker v
 
 ```bash
 npm run dev            # server con riavvio automatico
-npm test               # test del motore (27 controlli)
+npm test               # test del motore (29 controlli)
+npm run dev:worker     # server con il runtime di Cloudflare (wrangler dev)
+npm run test:worker    # prova completa sul server Cloudflare locale
 npm run build:demo     # demo navigabile in un solo file: dist/mfadhd-demo.html
 npm run build:app      # prepara app/www per Capacitor
 ```

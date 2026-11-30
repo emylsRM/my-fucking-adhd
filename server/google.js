@@ -1,24 +1,28 @@
 // Servizi Google: verifica dell'accesso con Google, notifiche FCM per l'app
 // Android, annunci sugli speaker Google/Nest (Home Assistant o Cast diretto).
+// Solo API web standard (fetch, WebCrypto via jose): funziona su Node e su Cloudflare.
 import fs from 'node:fs';
-import { OAuth2Client, JWT } from 'google-auth-library';
-import castv2 from 'castv2-client';
+import { createRemoteJWKSet, jwtVerify, importPKCS8, SignJWT } from 'jose';
 
 // ---------- Accesso con Google ----------
 // GOOGLE_CLIENT_ID = ID client OAuth di tipo "Applicazione web" (lo stesso usato
 // dall'app Android come webClientId). Più ID separati da virgola sono ammessi.
-const CLIENT_IDS = (process.env.GOOGLE_CLIENT_ID || '').split(',').map((s) => s.trim()).filter(Boolean);
-const oauth = new OAuth2Client();
+const clientIds = () => (process.env.GOOGLE_CLIENT_ID || '').split(',').map((s) => s.trim()).filter(Boolean);
+let googleKeys = null;
 
-export const googleLoginEnabled = () => CLIENT_IDS.length > 0;
-export const googleWebClientId = () => CLIENT_IDS[0] || '';
+export const googleLoginEnabled = () => clientIds().length > 0;
+export const googleWebClientId = () => clientIds()[0] || '';
 
 export async function verifyGoogleIdToken(idToken) {
   if (!googleLoginEnabled()) throw Object.assign(new Error('Accesso con Google non configurato sul server'), { status: 501 });
   let payload;
   try {
-    const ticket = await oauth.verifyIdToken({ idToken, audience: CLIENT_IDS });
-    payload = ticket.getPayload();
+    googleKeys ||= createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
+    ({ payload } = await jwtVerify(String(idToken), googleKeys, {
+      issuer: ['https://accounts.google.com', 'accounts.google.com'],
+      audience: clientIds(),
+      algorithms: ['RS256'],
+    }));
   } catch {
     throw Object.assign(new Error('Accesso Google non valido, riprova'), { status: 401 });
   }
@@ -43,12 +47,33 @@ function fcmClient() {
   if (fcm !== null) return fcm;
   let credentials = null;
   try { credentials = loadServiceAccount(); } catch { console.error('Account di servizio Firebase non leggibile: notifiche dell\'app disattivate'); }
-  if (!credentials?.project_id) { fcm = false; return fcm; }
-  fcm = {
-    projectId: credentials.project_id,
-    client: new JWT({ email: credentials.client_email, key: credentials.private_key, scopes: ['https://www.googleapis.com/auth/firebase.messaging'] }),
-  };
+  if (!credentials?.project_id || !credentials.client_email || !credentials.private_key) { fcm = false; return fcm; }
+  fcm = { projectId: credentials.project_id, email: credentials.client_email, pem: credentials.private_key, key: null, token: null, exp: 0 };
   return fcm;
+}
+
+// Token di accesso OAuth dell'account di servizio (JWT firmato, valido un'ora).
+async function fcmAccessToken(c) {
+  if (c.token && Date.now() < c.exp - 60_000) return c.token;
+  c.key ||= await importPKCS8(c.pem, 'RS256');
+  const now = Math.floor(Date.now() / 1000);
+  const assertion = await new SignJWT({ scope: 'https://www.googleapis.com/auth/firebase.messaging' })
+    .setProtectedHeader({ alg: 'RS256', typ: 'JWT' })
+    .setIssuer(c.email).setSubject(c.email)
+    .setAudience('https://oauth2.googleapis.com/token')
+    .setIssuedAt(now).setExpirationTime(now + 3600)
+    .sign(c.key);
+  const r = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) throw new Error(`token OAuth rifiutato (${r.status})`);
+  c.token = j.access_token;
+  c.exp = Date.now() + (j.expires_in || 3600) * 1000;
+  return c.token;
 }
 
 export const fcmEnabled = () => !!fcmClient();
@@ -77,18 +102,21 @@ export async function sendFcm(token, n) {
     },
   };
   try {
-    await c.client.request({
-      url: `https://fcm.googleapis.com/v1/projects/${c.projectId}/messages:send`,
+    const r = await fetch(`https://fcm.googleapis.com/v1/projects/${c.projectId}/messages:send`, {
       method: 'POST',
-      data: { message },
-      timeout: 10_000,
+      headers: { Authorization: `Bearer ${await fcmAccessToken(c)}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message }),
+      signal: AbortSignal.timeout(10_000),
     });
-    return 'ok';
+    if (r.ok) return 'ok';
+    const j = await r.json().catch(() => ({}));
+    const code = j?.error?.details?.find((d) => d.errorCode)?.errorCode;
+    if (r.status === 404 || code === 'UNREGISTERED' || (r.status === 400 && code === 'INVALID_ARGUMENT')) return 'invalid';
+    if (r.status === 401) c.token = null;
+    console.warn('[fcm] errore', r.status, code || '');
+    return 'error';
   } catch (err) {
-    const status = err.response?.status;
-    const code = err.response?.data?.error?.details?.find((d) => d.errorCode)?.errorCode;
-    if (status === 404 || code === 'UNREGISTERED' || (status === 400 && code === 'INVALID_ARGUMENT')) return 'invalid';
-    console.warn('[fcm] errore', status || '', err.message);
+    console.warn('[fcm] errore', err.message);
     return 'error';
   }
 }
@@ -97,8 +125,16 @@ export async function sendFcm(token, n) {
 // Cast diretto (sperimentale): il server deve stare nella stessa rete degli
 // speaker. L'audio arriva dal servizio di sintesi vocale di Google Traduttore,
 // non ufficiale: per un uso stabile meglio Home Assistant.
-export function castSpeak(host, text, lang = 'it') {
+// Su Cloudflare non è disponibile (il server non è nella rete di casa).
+export async function castSpeak(host, text, lang = 'it') {
   const url = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(lang)}&q=${encodeURIComponent(text.slice(0, 200))}`;
+  let castv2;
+  try {
+    castv2 = (await import('castv2-client')).default;
+  } catch {
+    return { ok: false, reason: 'Cast diretto non disponibile su questo server: usa Home Assistant' };
+  }
+  if (!castv2?.Client) return { ok: false, reason: 'Cast diretto non disponibile su questo server: usa Home Assistant' };
   return new Promise((resolve) => {
     const client = new castv2.Client();
     const done = (r) => { try { client.close(); } catch { /* */ } resolve(r); };

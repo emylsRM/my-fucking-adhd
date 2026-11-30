@@ -1,0 +1,28 @@
+// Cloudflare Workers (piano gratuito): istruzioni in SERVER-ONLINE.md.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mfadhd",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "build": { "command": "node tools/build-worker.mjs" },
+  "assets": {
+    "directory": ".worker-assets",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "not_found_handling": "single-page-application"
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "FAMILY", "class_name": "Family" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Family"] }],
+  // Controllo ogni 15 minuti che la sveglia dei promemoria sia attiva.
+  "triggers": { "crons": ["*/15 * * * *"] },
+  "vars": {
+    "FAMILY_TZ": "Europe/Rome",
+    "JURISDICTION": "eu",
+    "CORS_ORIGINS": "https://localhost,http://localhost,capacitor://localhost"
+  },
+  "alias": { "castv2-client": "./worker/no-cast.js" },
+  "observability": { "enabled": true }
+}

@@ -1,23 +1,38 @@
-// Autenticazione: PIN/password con scrypt, sessioni con cookie httpOnly,
+// Autenticazione: PIN/password con PBKDF2, sessioni con cookie httpOnly,
 // blocco progressivo dei tentativi, protezione CSRF con header dedicato.
 import crypto from 'node:crypto';
 import { db, member } from './db.js';
 
 const COOKIE = 'dq_session';
 const SESSION_DAYS = 30;
+// PBKDF2-SHA256: veloce abbastanza per i 10 ms di CPU del piano gratuito di
+// Cloudflare. La vera difesa contro i tentativi è il blocco progressivo qui sotto,
+// e gli hash non escono mai dal server.
+const PBKDF2_ITER = 20_000;
 
 export function hashPin(pin) {
   const salt = crypto.randomBytes(16);
-  const hash = crypto.scryptSync(String(pin), salt, 32, { N: 16384, r: 8, p: 1 });
-  return `scrypt$${salt.toString('base64')}$${hash.toString('base64')}`;
+  const hash = crypto.pbkdf2Sync(String(pin), salt, PBKDF2_ITER, 32, 'sha256');
+  return `pbkdf2$${PBKDF2_ITER}$${salt.toString('base64')}$${hash.toString('base64')}`;
 }
 
 export function verifyPin(pin, stored) {
-  const [alg, saltB64, hashB64] = String(stored).split('$');
-  if (alg !== 'scrypt') return false;
-  const expected = Buffer.from(hashB64, 'base64');
-  const actual = crypto.scryptSync(String(pin), Buffer.from(saltB64, 'base64'), expected.length, { N: 16384, r: 8, p: 1 });
-  return crypto.timingSafeEqual(expected, actual);
+  const parts = String(stored).split('$');
+  let expected;
+  let actual;
+  if (parts[0] === 'pbkdf2') {
+    const [, iter, saltB64, hashB64] = parts;
+    expected = Buffer.from(hashB64, 'base64');
+    actual = crypto.pbkdf2Sync(String(pin), Buffer.from(saltB64, 'base64'), Number(iter), expected.length, 'sha256');
+  } else if (parts[0] === 'scrypt') {
+    // Hash delle prime versioni (server di casa): ancora validi.
+    const [, saltB64, hashB64] = parts;
+    expected = Buffer.from(hashB64, 'base64');
+    actual = crypto.scryptSync(String(pin), Buffer.from(saltB64, 'base64'), expected.length, { N: 16384, r: 8, p: 1 });
+  } else {
+    return false;
+  }
+  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
 }
 
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');

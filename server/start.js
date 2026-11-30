@@ -28,14 +28,14 @@ function chownTree(dir, uid, gid) {
 if (typeof process.getuid === 'function' && process.getuid() === 0 && RUN_AS !== 'root') {
   const u = lookupUser(RUN_AS);
   if (!u) {
-    console.error(`Utente "${RUN_AS}" non trovato: imposta RUN_AS o usa l'immagine Docker del progetto.`);
-    process.exit(1);
+    console.warn(`Attenzione: utente "${RUN_AS}" non trovato, il server gira come root (imposta RUN_AS per cambiarlo).`);
+  } else {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    chownTree(DATA_DIR, u.uid, u.gid);
+    process.setgroups([u.gid]);
+    process.setgid(u.gid);
+    process.setuid(u.uid);
   }
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  chownTree(DATA_DIR, u.uid, u.gid);
-  process.setgroups([u.gid]);
-  process.setgid(u.gid);
-  process.setuid(u.uid);
 }
 
 await import('./index.js');

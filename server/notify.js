@@ -19,11 +19,18 @@ export function vapidKeys() {
   return { pub, priv };
 }
 
-const { pub, priv } = vapidKeys();
-webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:admin@mfadhd.example', pub, priv);
-export const VAPID_PUBLIC = pub;
+// Inizializzate al primo uso: il database è pronto solo dopo l'avvio del server.
+let vapidReady = false;
+function ensureVapid() {
+  if (vapidReady) return;
+  const { pub, priv } = vapidKeys();
+  webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:admin@mfadhd.example', pub, priv);
+  vapidReady = true;
+}
+export const vapidPublicKey = () => vapidKeys().pub;
 
 async function sendWebPush(memberId, payload) {
+  ensureVapid();
   const subs = db.prepare('SELECT * FROM push_subs WHERE member_id = ?').all(memberId);
   await Promise.all(subs.map(async (s) => {
     try {

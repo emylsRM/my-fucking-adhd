@@ -7,12 +7,12 @@ import {
   loginAllowed, loginFailed, loginSucceeded,
 } from './auth.js';
 import * as E from './engine.js';
-import { notify, speak, alexaUsage, VAPID_PUBLIC } from './notify.js';
+import { notify, speak, alexaUsage, vapidPublicKey } from './notify.js';
 import { verifyGoogleIdToken, googleWebClientId, fcmEnabled } from './google.js';
 import { dayKey, weekKey, weekDays, addDays, atTime } from './time.js';
 import { levelInfo, computeStreak, computeBadges, MONSTER } from '../shared/game.js';
 import { seedFamily, insertQuest, QUEST_TEMPLATES } from './seed.js';
-import { savePhoto, photoFile } from './photos.js';
+import { savePhoto, photoData } from './photos.js';
 
 export const api = express.Router();
 
@@ -28,11 +28,19 @@ const email = (v) => (typeof v === 'string' && /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\
 const COLORS = ['#8b7bff', '#2fd3b5', '#ffb84d', '#ff6b8b', '#4db5ff', '#a3e05a'];
 
 // ---------- Setup iniziale ----------
-export const setupState = {
-  // Online il server è raggiungibile da chiunque finché la famiglia non è creata:
-  // codice da 64 bit, non indovinabile per tentativi.
-  token: (process.env.SETUP_TOKEN || crypto.randomBytes(8).toString('hex')).trim().toUpperCase(),
-};
+// Online il server è raggiungibile da chiunque finché la famiglia non è creata:
+// codice da 64 bit, non indovinabile per tentativi. Se non lo scegli tu con
+// SETUP_TOKEN viene generato una volta e salvato (su Cloudflare il server si
+// riavvia spesso e il codice deve restare lo stesso).
+export function setupToken() {
+  if (process.env.SETUP_TOKEN) return process.env.SETUP_TOKEN.trim().toUpperCase();
+  let t = db.prepare("SELECT value FROM settings WHERE key = 'setup_token'").get()?.value;
+  if (!t) {
+    t = crypto.randomBytes(8).toString('hex').toUpperCase();
+    db.prepare("INSERT INTO settings(key, value) VALUES ('setup_token', ?)").run(t);
+  }
+  return t;
+}
 const needsSetup = () => db.prepare('SELECT COUNT(*) c FROM members').get().c === 0;
 
 api.get('/status', (_req, res) => {
@@ -49,8 +57,9 @@ api.post('/setup', (req, res) => {
   if (!needsSetup()) throw E.httpError(409, 'Configurazione già completata');
   const b = req.body || {};
   const tok = String(b.token || '').trim().toUpperCase();
-  if (tok.length !== setupState.token.length ||
-      !crypto.timingSafeEqual(Buffer.from(tok), Buffer.from(setupState.token))) {
+  const expected = setupToken();
+  if (tok.length !== expected.length ||
+      !crypto.timingSafeEqual(Buffer.from(tok), Buffer.from(expected))) {
     throw E.httpError(403, 'Codice di configurazione errato (lo trovi nel log del server)');
   }
   const pName = str(b.parent?.name, 30), cName = str(b.child?.name, 30);
@@ -65,6 +74,7 @@ api.post('/setup', (req, res) => {
     const c = ins.run(cName, 'child', str(b.child.avatar, 8) || '🦊', COLORS[0], hashPin(cPin), email(b.child.google_email), now).lastInsertRowid;
     if (str(b.family_name, 40)) setSetting('family_name', str(b.family_name, 40));
     if (b.seed !== false) seedFamily(Number(c), Number(p));
+    db.prepare("DELETE FROM settings WHERE key = 'setup_token'").run();
     return { p: Number(p), c: Number(c) };
   })();
   res.json({ ok: true, token: createSession(res, req, ids.p) });
@@ -177,7 +187,7 @@ api.get('/state', requireAuth, (req, res) => {
     me: { ...publicMember(me, true), ...playerStats(me) },
     family: s.family_name,
     reminderMode: s.reminder_mode,
-    vapidPublicKey: VAPID_PUBLIC,
+    vapidPublicKey: vapidPublicKey(),
     members: all.map((m) => ({ ...publicMember(m, me.role === 'parent'), ...(m.role === 'child' || m.plays ? playerStats(m) : {}) })),
     leaderboard: players.map((m) => ({ id: m.id, name: m.name, avatar: m.avatar, color: m.color, ...playerStats(m) }))
       .sort((a, b) => b.weekXp - a.weekXp),
@@ -224,7 +234,7 @@ api.get('/state', requireAuth, (req, res) => {
       moods: db.prepare(`SELECT o.mood, o.created_at, m.name, m.avatar FROM moods o JOIN members m ON m.id = o.member_id
                          WHERE o.shared = 1 AND o.created_at > ? ORDER BY o.id DESC LIMIT 20`).all(Date.now() - 7 * 86_400_000),
       praiseCount: db.prepare(`SELECT COUNT(*) c FROM praises WHERE from_id = ? AND created_at > ?`)
-        .get(me.id, new Date(`${wk[0]}T00:00:00`).getTime()).c,
+        .get(me.id, atTime(wk[0], '00:00')).c,
       week: players.map((m) => {
         const r = db.prepare(`SELECT COUNT(*) total,
                                 COALESCE(SUM(CASE WHEN status='done' THEN 1 ELSE 0 END),0) done,
@@ -282,10 +292,10 @@ api.post('/runs/:id/photo', requireAuth, (req, res) => {
 });
 
 api.get('/photos/:name', requireAuth, (req, res) => {
-  const f = photoFile(req.params.name);
+  const f = photoData(req.params.name);
   if (!f) throw E.httpError(404, 'Foto non trovata (le foto si cancellano dopo qualche giorno)');
-  res.set('Cache-Control', 'private, max-age=3600');
-  res.sendFile(f);
+  res.set({ 'Cache-Control': 'private, max-age=3600', 'Content-Type': f.mime });
+  res.end(f.data);
 });
 
 // Risposta del Guardiano all'evocazione.

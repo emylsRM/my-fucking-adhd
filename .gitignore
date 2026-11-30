@@ -11,3 +11,6 @@ secrets/*
 !secrets/README.txt
 *.jks
 *.keystore
+.worker-assets/
+.wrangler/
+.dev.vars

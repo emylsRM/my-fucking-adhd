@@ -1,7 +1,7 @@
 // Motore delle missioni: genera le missioni del giorno, invia i promemoria a
 // intervalli, gestisce dichiarazione, convalida, aiuto, rinvio e ricompense.
 import { db, getSetting, setSetting, logEvent, member, parents } from './db.js';
-import { dayKey, atTime, weekKey, addDays } from './time.js';
+import { dayKey, atTime, weekKey, addDays, dayOfWeek } from './time.js';
 import { notify } from './notify.js';
 import { computeReward, levelInfo, monsterInfo, MONSTER } from '../shared/game.js';
 import * as T from '../shared/messages.js';
@@ -22,7 +22,7 @@ function vars(run, extra = {}) {
 
 // ---------- Generazione giornaliera ----------
 export function ensureRuns(day = dayKey()) {
-  const dow = new Date(atTime(day, '12:00')).getDay();
+  const dow = dayOfWeek(day);
   const quests = db.prepare(`
     SELECT q.* FROM quests q JOIN members m ON m.id = q.assignee_id
     WHERE q.active = 1 AND (m.role = 'child' OR m.plays = 1)`).all();
@@ -54,7 +54,7 @@ export function syncTodayRun(q) {
   const today = dayKey();
   const run = db.prepare('SELECT * FROM runs WHERE quest_id = ? AND day = ?').get(q.id, today);
   if (run && run.status === 'waiting') {
-    const dow = new Date().getDay();
+    const dow = dayOfWeek(today);
     if (!q.active || !JSON.parse(q.days).includes(dow)) {
       db.prepare('DELETE FROM runs WHERE id = ?').run(run.id);
     } else {

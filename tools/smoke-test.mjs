@@ -6,7 +6,9 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'dq-test-'));
-const { db, setSetting } = await import('../server/db.js');
+const { useDatabase, setSetting } = await import('../server/db.js');
+const { openNodeDatabase } = await import('../server/db-node.js');
+const db = useDatabase(openNodeDatabase());
 const E = await import('../server/engine.js');
 const { hashPin } = await import('../server/auth.js');
 const { insertQuest } = await import('../server/seed.js');
@@ -160,7 +162,7 @@ console.log('Fine giornata e mostro');
 console.log('Guardiani e foto');
 {
   const { MONSTER } = await import('../shared/game.js');
-  const { savePhoto, photoFile, cleanupPhotos } = await import('../server/photos.js');
+  const { savePhoto, photoData, cleanupPhotos } = await import('../server/photos.js');
   const helper = Number(ins.run('Marco', 'helper', hashPin('5678'), now0).lastInsertRowid);
   db.prepare('UPDATE members SET guardian = 1 WHERE id = ?').run(helper);
   const H = db.prepare('SELECT * FROM members WHERE id = ?').get(helper);
@@ -191,14 +193,34 @@ console.log('Guardiani e foto');
   pass('"Ora non posso": l\'aiuto passa ai genitori');
   const png = 'data:image/png;base64,' + Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]).toString('base64');
   const name = savePhoto(run(b2.id), png);
-  assert.ok(photoFile(name));
+  assert.equal(photoData(name).mime, 'image/png');
   assert.throws(() => savePhoto(run(b2.id), 'data:image/png;base64,' + Buffer.from('<svg onload=alert(1)>').toString('base64')), /Formato/);
-  assert.equal(photoFile('../../etc/passwd'), null);
+  assert.equal(photoData('../../etc/passwd'), null);
   pass('foto: solo immagini vere, nessun percorso arbitrario');
   db.prepare('UPDATE runs SET photo_at = ? WHERE id = ?').run(Date.now() - 30 * 86_400_000, b2.id);
   assert.equal(cleanupPhotos(), 1);
-  assert.equal(photoFile(name), null);
+  assert.equal(photoData(name), null);
   pass('foto cancellate automaticamente dopo i giorni previsti');
+}
+
+console.log('Fuso orario e primo avvio');
+{
+  const T = await import('../server/time.js');
+  const prevTz = process.env.FAMILY_TZ;
+  process.env.FAMILY_TZ = 'Europe/Rome';
+  const iso = (ms) => new Date(ms).toISOString();
+  assert.equal(iso(T.atTime('2026-07-01', '20:30')), '2026-07-01T18:30:00.000Z');
+  assert.equal(iso(T.atTime('2026-12-01', '20:30')), '2026-12-01T19:30:00.000Z');
+  assert.equal(T.dayKey(Date.parse('2026-12-01T23:30:00Z')), '2026-12-02');
+  assert.equal(T.weekKey('2026-12-06'), '2026-11-30');
+  if (prevTz === undefined) delete process.env.FAMILY_TZ; else process.env.FAMILY_TZ = prevTz;
+  pass('orari nel fuso della famiglia, anche se il server gira in UTC');
+  const { setupToken } = await import('../server/routes.js');
+  db.prepare("DELETE FROM settings WHERE key = 'setup_token'").run();
+  const t1 = setupToken();
+  assert.match(t1, /^[0-9A-F]{16}$/);
+  assert.equal(setupToken(), t1);
+  pass('codice di primo avvio da 64 bit, stabile tra un riavvio e l\'altro');
 }
 
 console.log(`\n${ok} controlli superati ✅`);

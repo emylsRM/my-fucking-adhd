@@ -1,15 +1,16 @@
 // Database SQLite: schema, impostazioni e piccoli helper.
-import Database from 'better-sqlite3';
-import fs from 'node:fs';
-import path from 'node:path';
+// Il "driver" cambia con l'ambiente: better-sqlite3 sul server Node (db-node.js),
+// SQLite dei Durable Objects su Cloudflare (db-do.js). Stessa interfaccia:
+// prepare().get/all/run, exec, transaction, pragma.
+export let db = null;
 
-const DATA_DIR = process.env.DATA_DIR || path.resolve('data');
-fs.mkdirSync(DATA_DIR, { recursive: true });
+export function useDatabase(driver) {
+  db = driver;
+  initSchema();
+  return db;
+}
 
-export const db = new Database(path.join(DATA_DIR, 'mfadhd.db'));
-db.pragma('journal_mode = WAL');
-db.pragma('foreign_keys = ON');
-
+function initSchema() {
 db.exec(`
 CREATE TABLE IF NOT EXISTS settings (
   key   TEXT PRIMARY KEY,
@@ -193,13 +194,26 @@ CREATE TABLE IF NOT EXISTS fcm_tokens (
   token      TEXT NOT NULL UNIQUE,
   created_at INTEGER NOT NULL
 );
+
+-- Foto delle missioni (ricodificate dal telefono, cancellate dopo photo_days giorni).
+CREATE TABLE IF NOT EXISTS photos (
+  name       TEXT PRIMARY KEY,
+  mime       TEXT NOT NULL,
+  data       BLOB NOT NULL,
+  created_at INTEGER NOT NULL
+);
 `);
+
+migrate();
+}
 
 // Colonne aggiunte nelle versioni successive (migrazione leggera).
 function addColumn(table, column, def) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
   if (!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
 }
+
+function migrate() {
 // Ruolo "helper" (Guardiano): i database creati prima lo rifiutano nel CHECK, quindi
 // la tabella membri viene ricreata una volta sola con il vincolo aggiornato.
 const membersSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'members'").get()?.sql || '';
@@ -219,6 +233,7 @@ addColumn('runs', 'photo', 'TEXT');
 addColumn('runs', 'photo_at', 'INTEGER');
 addColumn('members', 'google_device', 'TEXT');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS members_google_email ON members(google_email) WHERE google_email IS NOT NULL');
+}
 
 // ---------- Impostazioni ----------
 export const DEFAULT_SETTINGS = {
