@@ -7,6 +7,7 @@ import { html, $, $$, toast, closeModal, modalOpen, celebrate, sound, AVATARS, o
 import { renderChild, childActions, CHILD_TABS } from './child.js';
 import { dialSvg } from './components.js';
 import { THEMES, validTheme } from '../../shared/themes.js';
+import { aboutHtml } from './about.js';
 import { renderParent, parentActions, PARENT_TABS } from './parent.js';
 
 // Lo storage del browser può mancare (iframe, modalità privata): mai bloccare l'app.
@@ -395,6 +396,16 @@ async function doLogin(pin) {
   await enterApp();
 }
 
+// ---------- Informazioni e studi ----------
+on('about', () => openModal('Informazioni e studi', aboutHtml({ version: S.appVersion, isNative: IS_NATIVE })));
+// Nell'app i link alle fonti si aprono in Chrome, non dentro la WebView.
+document.addEventListener('click', (e) => {
+  const a = e.target.closest?.('a.ext');
+  if (!a || !IS_NATIVE || !native()?.openExternal) return;
+  e.preventDefault();
+  native().openExternal(a.href);
+});
+
 // ---------- Tema grafico ----------
 // Il tema sta nel profilo (uguale su tutti i dispositivi); il dispositivo ricorda l'ultimo
 // usato per mostrarlo già nella schermata d'accesso.
@@ -527,13 +538,14 @@ function pickerView() {
   const st = S.status;
   // L'indirizzo non si mostra: è già dentro l'app. Resta solo la possibilità di cambiarlo.
   const serverBtn = IS_NATIVE ? html`<button class="btn ghost sm" data-act="change-server">Cambia server</button>` : '';
+  const aboutBtn = html`<button class="btn ghost sm" data-act="about">Informazioni e studi</button>`;
   if (googleAvailable()) {
     return html`<div class="splash">
       <div><div class="logo">${{ __html: LOGO }}</div><div class="muted">${st.family}</div></div>
       <button class="btn google block big" data-act="google-firebase">${{ __html: G_ICON }} Accedi con Google</button>
       <div class="small muted center">Primo accesso? Dopo Google scegli se sei genitore, figlio o fratello: un genitore ti accoglie in squadra.</div>
       <details class="pin-fallback"><summary>Entra con il PIN</summary>${profilesGrid(st.members)}</details>
-      ${serverBtn}
+      ${serverBtn}${aboutBtn}
     </div>`;
   }
   return html`<div class="splash">
@@ -542,7 +554,7 @@ function pickerView() {
     ${!firebaseCfg() && st.googleClientId ? html`<div class="small muted center">oppure scegli il profilo ed entra con il PIN</div>` : ''}
     <h2>Chi gioca?</h2>
     ${profilesGrid(st.members)}
-    ${serverBtn}
+    ${serverBtn}${aboutBtn}
   </div>`;
 }
 

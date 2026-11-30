@@ -117,7 +117,8 @@ function calm(S) {
     <div class="section-title"><h2>Privacy</h2></div>
     <div class="card"><label class="switch"><span><b>Condividi il mio umore con i genitori</b>
       <div class="small muted">Decidi tu. Se è spento, quello che scegli qui resta tuo.</div></span>
-      <input type="checkbox" data-act="share-mood" ${d.me.share_mood ? 'checked' : ''}></label></div>`;
+      <input type="checkbox" data-act="share-mood" ${d.me.share_mood ? 'checked' : ''}></label></div>
+    <button class="btn block ghost" style="margin-top:1.2rem" data-act="about">ℹ️ Informazioni sull'app e studi</button>`;
 }
 
 export function renderChild(S) {

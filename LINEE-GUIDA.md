@@ -88,6 +88,83 @@ Il nome dell'incantesimo, *Adesto, Custos!* ("Vieni, custode!"), è originale: r
 - Come gestire i premi rimandati e gli accordi scritti (contratti genitore–ragazzo).
 - Il ruolo dei fratelli come Guardiani: va bene per loro? Rischiano di sentirsi responsabili del fratello? Meglio stabilire insieme quando possono dire di no.
 
+
+## Gli studi su cui si basa l'app
+
+Lo stesso elenco è nell'app, in **Informazioni e studi** (schermata d'accesso, Famiglia, Guida, Angolo calma).
+
+### Aiuti esterni nel momento in cui serve agire
+**Nell'app**: Promemoria all'orario, passi piccoli da spuntare, giornata sempre visibile.
+
+- Barkley R.A. (1997). *Behavioral inhibition, sustained attention, and executive functions: constructing a unifying theory of ADHD*. Psychological Bulletin 121(1): 65–94. https://doi.org/10.1037/0033-2909.121.1.65  
+  L'ADHD come difficoltà di inibizione e di funzioni esecutive: il problema non è sapere cosa fare, ma farlo al momento giusto.
+- Reid R., Trout A.L., Schartz M. (2005). *Self-regulation interventions for children with attention deficit/hyperactivity disorder*. Exceptional Children 71(4): 361–377. https://eric.ed.gov/?id=EJ697216  
+  Meta-analisi: automonitoraggio e autorinforzo migliorano attenzione al compito e produttività (studi in classe).
+
+### Il tempo si vede, non si indovina
+**Nell'app**: Il quadrante: lo spicchio colorato è il tempo che resta, senza dover leggere numeri.
+
+- Noreika V., Falter C.M., Rubia K. (2013). *Timing deficits in attention-deficit/hyperactivity disorder (ADHD): evidence from neurocognitive and neuroimaging studies*. Neuropsychologia 51(2): 235–266. https://doi.org/10.1016/j.neuropsychologia.2012.09.036  
+  Rassegna: nell'ADHD sono frequenti difficoltà nella stima e nella gestione del tempo.
+
+### Premi subito, spesso e prevedibili
+**Nell'app**: XP e gemme alla conferma, bonus puntualità, missioni brevi, negozio di premi concordati.
+
+- Luman M., Oosterlaan J., Sergeant J.A. (2005). *The impact of reinforcement contingencies on AD/HD: a review and theoretical appraisal*. Clinical Psychology Review 25(2): 183–213. https://doi.org/10.1016/j.cpr.2004.11.001  
+  Rassegna di 22 studi: i rinforzi migliorano prestazioni e motivazione, nei ragazzi con ADHD come negli altri.
+- Sonuga-Barke E.J.S. (2003). *The dual pathway model of AD/HD: an elaboration of neuro-developmental characteristics*. Neuroscience & Biobehavioral Reviews 27(7): 593–604. https://eprints.soton.ac.uk/18285/  
+  Avversione all'attesa: le ricompense lontane pesano meno. Per questo il premio arriva subito.
+- van der Oord S., Tripp G. (2020). *How to improve behavioral parent and teacher training for children with ADHD: integrating empirical research on learning and motivation into treatment*. Clinical Child and Family Psychology Review 23(4): 577–604. https://doi.org/10.1007/s10567-020-00327-z  
+  Come adattare i programmi a punti al modo in cui i ragazzi con ADHD reagiscono a premi e attese.
+
+### Parent training comportamentale
+**Nell'app**: Conferme del genitore, lodi suggerite, premi negoziati, routine ripetute negli stessi orari.
+
+- Wolraich M.L. et al., American Academy of Pediatrics (2019). *Clinical practice guideline for the diagnosis, evaluation, and treatment of ADHD in children and adolescents*. Pediatrics 144(4): e20192528. https://doi.org/10.1542/peds.2019-2528  
+  Linea guida: il parent training comportamentale è l'intervento psicosociale raccomandato.
+- NICE (2018, aggiornata 2019). *Attention deficit hyperactivity disorder: diagnosis and management (NG87)*. National Institute for Health and Care Excellence. https://www.nice.org.uk/guidance/ng87  
+  Linea guida britannica: supporto e training per i genitori, senza colpevolizzarli.
+- Daley D. et al. (2014). *Behavioral interventions in attention-deficit/hyperactivity disorder: a meta-analysis of randomized controlled trials across multiple outcome domains*. Journal of the American Academy of Child & Adolescent Psychiatry 53(8): 835–847. https://doi.org/10.1016/j.jaac.2014.05.013  
+  Meta-analisi di 32 studi: migliorano il modo di fare i genitori e i problemi di comportamento.
+- Evans S.W., Owens J.S., Wymbs B.T., Ray A.R. (2018). *Evidence-based psychosocial treatments for children and adolescents with attention deficit/hyperactivity disorder*. Journal of Clinical Child & Adolescent Psychology 47(2): 157–198. https://doi.org/10.1080/15374416.2017.1390757  
+  Rassegna dei trattamenti con prove solide: training dei genitori, gestione in classe, organizzazione.
+
+### Lodi precise, niente punizioni
+**Nell'app**: Nessun punto tolto mai; il "Non ancora" del genitore arriva come "Quasi!" con un consiglio; lodi che nominano l'azione.
+
+- Leijten P. et al. (2019). *Meta-analyses: key parenting program components for disruptive child behavior*. Journal of the American Academy of Child & Adolescent Psychiatry 58(2): 180–190. https://doi.org/10.1016/j.jaac.2018.07.900  
+  Su 154 studi: rinforzo positivo e disciplina non violenta sono le tecniche che contano di più.
+
+### Con gli adolescenti: autonomia e accordi
+**Nell'app**: Il ragazzo propone premi e ne negozia il costo, sceglie chi evocare in aiuto, tiene privato il suo umore.
+
+- Sibley M.H. et al. (2016). *Parent–teen behavior therapy + motivational interviewing for adolescents with ADHD (STAND)*. Journal of Consulting and Clinical Psychology 84(8): 699–712. https://doi.org/10.1037/ccp0000106  
+  Studio randomizzato: programma che coinvolge genitore e ragazzo insieme, con obiettivi negoziati.
+- Sibley M.H. et al. (2021). *Effectiveness of motivational interviewing-enhanced behavior therapy for adolescents with ADHD: a randomized community-based trial*. Journal of the American Academy of Child & Adolescent Psychiatry 60(6): 745–756. https://doi.org/10.1016/j.jaac.2020.07.907  
+  Lo stesso approccio nei servizi territoriali: STAND sostiene i genitori in un ruolo di supporto all'autonomia, non di semplice controllo.
+- Sibley M.H., Graziano P.A., Coxe S., Page T.F., Martin P. (2025). *Three-year effects of motivational interviewing-enhanced behavior therapy for adolescents with ADHD: a randomized community-based trial*. Journal of the American Academy of Child & Adolescent Psychiatry. https://self-regulationlab.fiu.edu/publications-and-presentations/1-s2.0-s0890856724019488-2.pdf  
+  Follow-up a tre anni: meno conflitti genitore–ragazzo e migliori abilità di organizzazione quando il programma era seguito da terapeuti abilitati.
+
+### Il mostro è il problema, non il ragazzo
+**Nell'app**: Il mostro dello stress è di tutta la famiglia e si combatte insieme; al ragazzo non toglie nulla.
+
+- White M., Epston D. (1990). *Narrative means to therapeutic ends*. W.W. Norton, New York. https://search.worldcat.org/title/20828023  
+  L'esternalizzazione: il problema diventa un'entità separata dalla persona, contro cui si lavora insieme.
+
+### Angolo calma
+**Nell'app**: Respiro guidato e umore, con la scelta di condividerlo o tenerlo per sé.
+
+- Lee Y.-C., Chen C.-R., Lin K.-C. (2022). *Effects of mindfulness-based interventions in children and adolescents with ADHD: a systematic review and meta-analysis of randomized controlled trials*. International Journal of Environmental Research and Public Health 19(22): 15198. https://doi.org/10.3390/ijerph192215198  
+  Possibili benefici nei ragazzi con ADHD; le prove sono ancora limitate.
+
+### Cosa gli studi non dicono
+- Nessuno di questi studi ha valutato My F*cking ADHD: l'app traduce i loro principi in funzioni, ma non è un trattamento validato.
+- XP, livelli, gemme e mostro sono una scelta di design per rendere i rinforzi immediati e visibili; non sono stati studiati in questa forma.
+- Gli interventi comportamentali migliorano il clima in famiglia e i problemi di comportamento; con valutatori "ciechi" l'effetto sui sintomi principali dell'ADHD non si conferma (Daley et al., 2014).
+- Nei servizi territoriali, a tre anni, STAND non ha fatto meglio delle cure abituali nel complesso; i benefici si sono visti con terapeuti abilitati (Sibley et al., 2025).
+- Per respiro e mindfulness le prove nei ragazzi con ADHD sono ancora preliminari.
+
+
 ## Link
 
 - AAP 2019 (PMC): https://pmc.ncbi.nlm.nih.gov/articles/PMC7067282/

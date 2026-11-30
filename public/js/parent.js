@@ -311,6 +311,7 @@ function family(S) {
       <button class="btn block" data-act="theme">🎨 Il tuo tema: ${(THEMES.find((t) => t.id === d.theme) || THEMES[0]).name}</button>
       <button class="btn block" data-act="push-enable">🔔 Attiva / verifica notifiche</button>
       <button class="btn block ghost" data-act="logout">🔁 Cambia profilo</button>
+      <button class="btn block ghost" data-act="about">ℹ️ Informazioni e studi</button>
       ${IS_NATIVE ? html`<button class="btn block ghost" data-act="update-check">Controlla aggiornamenti${S.appVersion ? ` · hai la ${S.appVersion}` : ''}</button>` : ''}
     </div>
     ${IS_DEMO ? '' : html`<div class="tiny muted center" style="margin-top:1rem">My F*cking ADHD · i dati restano sul tuo server</div>`}`;
@@ -353,6 +354,7 @@ function guide() {
     ${GUIDE.map((g) => html`<div class="card guide" style="margin-top:1rem"><h3>${g.icon} ${g.title}</h3><p>${g.text}</p>
       ${g.app ? html`<div class="bubble small"><b>Nell'app:</b> ${g.app}</div>` : ''}
       <div class="src muted">${g.sources.map((s, i) => html`${i ? ' · ' : ''}<a href="${s.url}" target="_blank" rel="noopener">${s.label}</a>`)}</div></div>`)}
+    <button class="btn block" style="margin-top:1rem" data-act="about">📚 Tutti gli studi su cui si basa l'app</button>
     <div class="bubble warm small" style="margin-top:1rem">My F*cking ADHD è uno strumento di supporto: non sostituisce il percorso con il neuropsichiatra infantile o lo psicoterapeuta. Mostratelo a chi segue vostro figlio e adattate missioni e premi ai loro consigli.</div>`;
 }
 
