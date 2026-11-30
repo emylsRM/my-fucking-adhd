@@ -57,6 +57,17 @@ window.MFANative = {
     });
   },
 
+  // Versione installata: name "1.0.N" e build N (versionCode, uguale al numero della release).
+  async appInfo() {
+    const i = await App.getInfo();
+    return { version: i.version, build: Number(i.build) || 0 };
+  },
+
+  // Apre un indirizzo fuori dall'app (scheda di Chrome): serve per scaricare l'APK aggiornato.
+  openExternal(url) {
+    return Browser.open({ url });
+  },
+
   async logoutGoogle() {
     try { await FirebaseAuthentication.signOut(); } catch { /* non era connesso */ }
   },

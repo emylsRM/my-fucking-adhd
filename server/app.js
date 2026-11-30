@@ -11,7 +11,7 @@ export const SECURITY_HEADERS = {
     "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; " +
     "script-src 'self' https://accounts.google.com/gsi/client https://apis.google.com; " +
     "frame-src https://accounts.google.com https://*.firebaseapp.com; " +
-    "connect-src 'self' https://accounts.google.com/gsi/ https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; " +
+    "connect-src 'self' https://api.github.com https://accounts.google.com/gsi/ https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; " +
     "frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',

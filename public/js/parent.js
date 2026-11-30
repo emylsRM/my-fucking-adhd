@@ -1,6 +1,7 @@
 // Area genitori: Plancia, Missioni, Premi, Famiglia (impostazioni), Guida.
 import { html, toast, openModal, closeModal, ago, daysLabel, DAYS_ORDER, DAYS_SHORT, AVATARS, QUEST_ICONS, REWARD_ICONS, $, $$ } from './ui.js';
 import { api, IS_DEMO } from './api.js';
+import { IS_NATIVE } from './config.js';
 import { pickCurrent, runNowCard, timeline, validateCard, monsterCard, pushBanner, moodEmoji, leaderboard, photoImg } from './components.js';
 import { waLink } from './share.js';
 import { ENCOURAGE_CHIPS, REJECT_CHIPS } from '../../shared/messages.js';
@@ -307,6 +308,7 @@ function family(S) {
     <div class="card stack">
       <button class="btn block" data-act="push-enable">🔔 Attiva / verifica notifiche</button>
       <button class="btn block ghost" data-act="logout">🔁 Cambia profilo</button>
+      ${IS_NATIVE ? html`<button class="btn block ghost" data-act="update-check">Controlla aggiornamenti${S.appVersion ? ` · hai la ${S.appVersion}` : ''}</button>` : ''}
     </div>
     ${IS_DEMO ? '' : html`<div class="tiny muted center" style="margin-top:1rem">My F*cking ADHD · i dati restano sul tuo server</div>`}`;
 }

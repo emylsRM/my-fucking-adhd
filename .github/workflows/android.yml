@@ -4,10 +4,13 @@ on:
   push:
     branches: [main]
     paths-ignore: ['**.md']
+  # Le richieste di Dependabot (e ogni altra pull request) vengono compilate e provate, senza pubblicare.
+  pull_request:
+    paths-ignore: ['**.md']
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: apk-${{ github.ref }}
@@ -30,6 +33,8 @@ jobs:
     name: Compila e pubblica l'APK
     needs: test
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       MFA_SERVER_URL: ${{ vars.MFA_SERVER_URL }}
       MFA_VERSION_CODE: ${{ github.run_number }}
@@ -141,13 +146,20 @@ jobs:
           name: my-fucking-adhd-apk
           path: ${{ runner.temp }}/my-fucking-adhd.apk
 
+      # La riga "Novità:" la mostra l'app quando propone l'aggiornamento.
       - name: Pubblica la release
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
+          HEAD_MSG: ${{ github.event.head_commit.message }}
         run: |
           TAG="v1.0.${{ github.run_number }}"
+          MSG="${HEAD_MSG:-$(git log -1 --pretty=%B)}"
+          NEWS=$(printf '%s\n' "$MSG" | awk '!/^Merge / && NF { print substr($0, 1, 160); exit }') || NEWS=""
+          printf 'Novità: %s\n\nAPK compilato automaticamente dal commit %s. Installalo sul telefono Android (consenti l%sinstallazione da questa fonte).\n' \
+            "${NEWS:-miglioramenti e correzioni}" "${{ github.sha }}" "'" > notes.md
           cp "$RUNNER_TEMP/my-fucking-adhd.apk" "my-fucking-adhd-$TAG.apk"
           gh release create "$TAG" "my-fucking-adhd-$TAG.apk" \
             --title "My F*cking ADHD $TAG" \
-            --notes "APK compilato automaticamente dal commit ${{ github.sha }}. Installalo sul telefono Android (consenti l'installazione da questa fonte)." \
+            --notes-file notes.md \
             --latest

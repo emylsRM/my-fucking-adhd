@@ -742,9 +742,66 @@ if (!IS_DEMO) {
 async function loadStatus() { S.status = await api.status(); }
 
 let actionsReady = false;
+// ---------- Aggiornamenti dell'app Android ----------
+// Come in Angerona: l'app guarda l'ultima release su GitHub e, se è più nuova di quella
+// installata, propone di scaricarla. Il numero di build (versionCode) è il numero della release.
+const RELEASES_URL = 'https://api.github.com/repos/emylsRM/my-fucking-adhd/releases/latest';
+const UPDATE_EVERY = 6 * 3600_000;
+
+async function checkUpdate(manual = false) {
+  const n = native();
+  if (!n?.appInfo) {
+    if (manual) toast('Sei già aggiornato', 'Nel browser l\'app si aggiorna da sola.');
+    return;
+  }
+  if (!manual && Date.now() - Number(store.get('localStorage', 'mfa_upd_t') || 0) < UPDATE_EVERY) return;
+  store.set('localStorage', 'mfa_upd_t', String(Date.now()));
+  let info;
+  let rel;
+  try {
+    info = await n.appInfo();
+    S.appVersion = info.version;
+    const res = await fetch(RELEASES_URL, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store', credentials: 'omit' });
+    if (!res.ok) throw new Error(String(res.status));
+    rel = await res.json();
+  } catch {
+    if (manual) toast('GitHub non raggiungibile', 'Controlla la connessione e riprova.', { error: true });
+    return;
+  }
+  const build = Number(String(rel.tag_name || '').split('.').pop()) || 0;
+  // Solo file pubblicati nel repository, scaricati da github.com.
+  const apk = (rel.assets || []).find((a) => /\.apk$/i.test(a.name || '') && /^https:\/\/github\.com\//.test(a.browser_download_url || ''));
+  if (!build || !apk || build <= info.build) {
+    if (manual) toast('Hai già l\'ultima versione', `Versione ${info.version}`);
+    return;
+  }
+  if (!manual && store.get('localStorage', 'mfa_upd_skip') === String(build)) return;
+  const line = String(rel.body || '').split('\n').find((l) => l.startsWith('Novità:'));
+  S.update = { build, url: apk.browser_download_url };
+  openModal('Aggiornamento disponibile', html`<div class="stack">
+    <p>È pronta la versione <b>${String(rel.tag_name).replace(/^v/, '')}</b> (hai la ${info.version}).</p>
+    ${line ? html`<div class="bubble small">${line}</div>` : ''}
+    <p class="small muted">Si scarica da GitHub: quando il download è finito, toccalo per installarlo sopra a quella che hai.</p>
+    <div class="btn-row"><button class="btn primary" data-act="update-now">Aggiorna</button>
+    <button class="btn ghost" data-act="update-later">Più tardi</button></div></div>`);
+}
+on('update-check', () => checkUpdate(true));
+on('update-now', async () => {
+  closeModal();
+  await native().openExternal(S.update.url);
+});
+on('update-later', () => {
+  store.set('localStorage', 'mfa_upd_skip', String(S.update?.build || ''));
+  closeModal();
+});
+
 async function boot() {
   if (!actionsReady) { childActions(on, ctx); parentActions(on, ctx); actionsReady = true; }
   if (!IS_DEMO && !IS_NATIVE && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  if (IS_NATIVE) {
+    native()?.appInfo?.().then((i) => { S.appVersion = i.version; }).catch(() => {});
+    setTimeout(() => checkUpdate(false).catch(() => {}), 2500);
+  }
   if (IS_NATIVE && !CONFIG.serverUrl) { S.screen = 'server'; render(); return; }
   render();
   try {
