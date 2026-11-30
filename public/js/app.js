@@ -1,0 +1,474 @@
+// Avvio dell'app, schermate di accesso, navigazione e aggiornamenti.
+import { api, IS_DEMO } from './api.js';
+import { CONFIG, IS_NATIVE, BUILD } from './config.js';
+import { drawCharts } from './charts.js';
+import { html, $, $$, toast, closeModal, modalOpen, celebrate, sound, AVATARS, openModal } from './ui.js';
+import { renderChild, childActions, CHILD_TABS } from './child.js';
+import { renderParent, parentActions, PARENT_TABS } from './parent.js';
+
+// Lo storage del browser può mancare (iframe, modalità privata): mai bloccare l'app.
+const store = {
+  get(area, k) { try { return window[area].getItem(k); } catch { return null; } },
+  set(area, k, v) { try { window[area].setItem(k, v); } catch { /* ignorato */ } },
+};
+
+const S = {
+  screen: 'loading', status: null, data: null, tab: null, pickFor: null, pin: '',
+  lastInbox: null, pushOk: store.get('localStorage', 'dq_push') === '1',
+  pushDismissed: store.get('sessionStorage', 'dq_push_x') === '1',
+  quests: null, templates: null, settings: null, stats: null,
+};
+const LOGO = '<span>My F*cking</span> <b>ADHD</b>';
+const native = () => (IS_NATIVE ? window.MFANative : null);
+const root = $('#app');
+
+// ---------- Azioni (delegazione eventi) ----------
+const actions = {};
+const on = (name, fn) => { actions[name] = fn; };
+const ctx = { S, render: () => render(), refresh: () => refresh(), loadTab: (t) => loadTab(t) };
+
+async function run(fn, ...args) {
+  try { await fn(...args); } catch (err) {
+    if (err.status === 401) { S.screen = 'picker'; S.data = null; await loadStatus(); render(); return; }
+    toast('Ops!', err.message, { error: true });
+  }
+}
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]');
+  if (!el || el.tagName === 'SELECT' || (el.tagName === 'INPUT' && el.type !== 'checkbox')) return;
+  const fn = actions[el.dataset.act];
+  if (!fn) return;
+  if (el.tagName === 'BUTTON' && el.type !== 'submit') e.preventDefault();
+  run(fn, el.dataset, el, e);
+});
+document.addEventListener('change', (e) => {
+  const el = e.target.closest('select[data-act]');
+  if (el && actions[el.dataset.act]) run(actions[el.dataset.act], el.dataset, el, e);
+});
+document.addEventListener('submit', (e) => {
+  const form = e.target.closest('form[data-form]');
+  if (!form) return;
+  e.preventDefault();
+  const fn = actions[`form:${form.dataset.form}`];
+  if (fn) run(fn, Object.fromEntries(new FormData(form)), form);
+});
+
+// ---------- Azioni comuni ----------
+on('tab', async (ds) => {
+  S.tab = ds.tab;
+  window.scrollTo({ top: 0 });
+  render();
+  await loadTab(ds.tab);
+});
+on('logout', async () => {
+  await api.logout();
+  S.data = null; S.screen = 'picker'; S.tab = null; S.quests = null; S.settings = null; S.stats = null;
+  native()?.logoutGoogle?.();
+  await loadStatus();
+  render();
+});
+on('pick-emoji', (ds, el) => {
+  const grid = el.closest('.emoji-grid');
+  $$('button', grid).forEach((b) => b.classList.toggle('on', b === el));
+  grid.parentElement.querySelector('input[type=hidden]').value = ds.v;
+});
+on('fill-text', (ds, el) => {
+  const t = el.closest('form').querySelector('textarea, input[name=text]');
+  t.value = ds.text;
+});
+on('praise-chip', (ds, el) => {
+  const card = el.closest('[data-validate]');
+  $$('.chip-btn', card).forEach((b) => b.classList.toggle('on', b === el));
+  $('[data-praise]', card).value = ds.text;
+});
+on('step', async (ds, el) => {
+  const done = ds.on !== '1';
+  el.classList.toggle('on', done);
+  el.dataset.on = done ? '1' : '0';
+  $('.box', el).textContent = done ? '✓' : '';
+  if (done) sound.tick();
+  await api.step(ds.id, Number(ds.i), done);
+  const r = S.data.runs.find((x) => x.id === Number(ds.id));
+  if (r) r.steps_done = done ? [...r.steps_done, Number(ds.i)] : r.steps_done.filter((i) => i !== Number(ds.i));
+});
+on('claim', async (ds) => {
+  const r = S.data.runs.find((x) => x.id === Number(ds.id));
+  if (r && r.steps.length && r.steps_done.length < r.steps.length && !ds.force) {
+    openModal('Tutto a posto?', html`<p>Hai spuntato <b>${r.steps_done.length} passi su ${r.steps.length}</b>.</p>
+      <p class="small muted">Nessun problema se li hai fatti senza spuntarli: dai solo un'ultima occhiata.</p>
+      <div class="btn-row"><button class="btn go" data-act="claim" data-id="${r.id}" data-force="1">✅ Sì, fatto tutto</button>
+      <button class="btn" data-close>Ricontrollo</button></div>`);
+    return;
+  }
+  closeModal();
+  await api.claim(ds.id);
+  sound.success();
+  toast('Grande! ⏳', 'Missione inviata per la conferma.');
+  await refresh();
+});
+on('snooze', async (ds) => {
+  await api.snooze(ds.id);
+  toast('Ok, 10 minuti in più ⏰', 'Il prossimo promemoria arriva tra 10 minuti.');
+  await refresh();
+});
+on('help', async (ds) => {
+  await api.help(ds.id);
+  toast('Richiesta inviata 🙋', 'Chiedere aiuto è una mossa da campioni.');
+  await refresh();
+});
+on('validate', async (ds, el) => {
+  const card = el.closest('[data-validate]');
+  const praise = $('[data-praise]', card)?.value || '';
+  await api.validate(ds.id, praise);
+  sound.success();
+  toast('Confermata! 🎉', 'XP e lode inviati.');
+  await refresh();
+});
+on('reject', (ds) => {
+  openModal('Non ancora: cosa manca?', html`<form data-form="reject" class="stack">
+    <input type="hidden" name="id" value="${ds.id}">
+    <div class="small muted">Indica una cosa concreta e fattibile. Il tono resta amichevole: gli arriva come "Quasi!".</div>
+    <div class="chips">${['Manca un dettaglio, dai un\'occhiata 👀', 'Ricontrolla la lista dei passi ✔️', 'Lo finiamo insieme tra 5 minuti? 🤝']
+      .map((c) => html`<button type="button" class="chip-btn" data-act="fill-text" data-text="${c}">${c}</button>`)}</div>
+    <input class="input" name="text" maxlength="200" placeholder="Es. manca il quaderno di matematica">
+    <button class="btn primary block">Invia</button></form>`);
+});
+on('form:reject', async (f) => {
+  await api.reject(f.id, f.text);
+  closeModal();
+  toast('Inviato 🧩', 'La missione riparte con un promemoria tra qualche minuto.');
+  await refresh();
+});
+on('form:praise', async (f) => {
+  await api.praise(Number(f.to), f.text);
+  closeModal();
+  sound.success();
+  toast('Messaggio inviato 💌');
+  await refresh();
+});
+on('praises-seen', async () => { await api.praisesSeen(); await refresh(); });
+on('push-enable', () => enablePush());
+on('reload', () => location.reload());
+on('push-dismiss', () => { S.pushDismissed = true; store.set('sessionStorage', 'dq_push_x', '1'); render(); });
+
+// ---------- Accesso ----------
+on('google-native', async () => {
+  const idToken = await native().googleLogin(S.status.googleClientId);
+  if (!idToken) throw new Error('Accesso Google annullato');
+  await api.googleLogin(idToken);
+  await enterApp();
+});
+on('form:server', async (f) => {
+  let url = (f.url || '').trim();
+  if (!/^https:\/\//i.test(url)) throw new Error('Serve un indirizzo https://');
+  CONFIG.setServerUrl(url);
+  S.screen = 'loading';
+  render();
+  boot();
+});
+on('change-server', () => { CONFIG.setToken(null); S.screen = 'server'; render(); });
+on('pick', (ds) => { S.pickFor = Number(ds.id); S.pin = ''; S.screen = 'pin'; render(); });
+on('back', () => { S.screen = 'picker'; render(); });
+on('pinkey', async (ds) => {
+  if (ds.k === 'del') S.pin = S.pin.slice(0, -1);
+  else if (S.pin.length < 8) S.pin += ds.k;
+  render();
+});
+on('pin-ok', () => doLogin(S.pin));
+on('form:login', (f) => doLogin(f.pin));
+on('form:setup', async (f) => {
+  await api.setup({
+    token: f.token, family_name: f.family_name, seed: f.seed === 'on',
+    parent: { name: f.p_name, pin: f.p_pin, avatar: f.p_avatar, google_email: f.p_email },
+    child: { name: f.c_name, pin: f.c_pin, avatar: f.c_avatar },
+  });
+  toast('Benvenuti in My F*cking ADHD! 🎉', 'Missioni e premi di esempio pronti: rivedeteli insieme.');
+  await enterApp();
+});
+
+async function doLogin(pin) {
+  try {
+    await api.login(S.pickFor, pin);
+  } catch (err) {
+    S.pin = '';
+    render();
+    toast(err.status === 429 ? 'Pausa di sicurezza ⏳' : 'PIN non corretto', err.message, { error: true });
+    return;
+  }
+  await enterApp();
+}
+
+async function enterApp() {
+  S.data = await api.state();
+  S.lastInbox = S.data.inboxSeen ?? S.data.inboxLast;
+  S.screen = 'main';
+  S.tab = S.data.me.role === 'parent' ? 'board' : 'home';
+  render();
+  rebindPush();
+  registerNativePush(false).catch(() => {});
+  await checkInbox();
+}
+
+// ---------- Schermate di accesso ----------
+function setupView() {
+  const pick = (name, def) => html`<div class="emoji-grid">${AVATARS.map((e) => html`<button type="button" class="${e === def ? 'on' : ''}" data-act="pick-emoji" data-v="${e}">${e}</button>`)}</div>
+    <input type="hidden" name="${name}" value="${def}">`;
+  return html`<div class="splash">
+    <div class="logo">${{ __html: LOGO }}</div>
+    <p class="muted">Ogni giorno è un livello. Configuriamo la vostra squadra in un minuto.</p>
+    <form data-form="setup" class="card stack">
+      <div class="field"><label class="f" for="tk">Codice di configurazione</label><input id="tk" class="input" name="token" required autocomplete="off" placeholder="Lo trovi nel log del server">
+        ${IS_DEMO ? html`<div class="tiny muted">Demo: usa DEMO1234</div>` : ''}</div>
+      <div class="field"><label class="f" for="fm">Nome della squadra</label><input id="fm" class="input" name="family_name" maxlength="40" placeholder="Es. Famiglia Rossi"></div>
+      <hr class="sep"><h2>👤 Genitore</h2>
+      <div class="field"><label class="f" for="pn">Nome</label><input id="pn" class="input" name="p_name" required maxlength="30" placeholder="Es. Papà"></div>
+      <div class="field"><label class="f" for="pp">Password (almeno 6 caratteri)</label><input id="pp" class="input" name="p_pin" type="password" minlength="6" required autocomplete="new-password"></div>
+      <div class="field"><label class="f" for="pe">Account Google (per "Accedi con Google", facoltativo)</label><input id="pe" class="input" name="p_email" type="email" placeholder="nome@gmail.com"></div>
+      <div class="field"><label class="f">Avatar</label>${pick('p_avatar', '🦉')}</div>
+      <hr class="sep"><h2>🎮 Ragazzo</h2>
+      <div class="field"><label class="f" for="cn">Nome</label><input id="cn" class="input" name="c_name" required maxlength="30"></div>
+      <div class="field"><label class="f" for="cp">PIN (4–8 cifre)</label><input id="cp" class="input" name="c_pin" inputmode="numeric" pattern="[0-9]{4,8}" required autocomplete="new-password"></div>
+      <div class="field"><label class="f">Avatar (meglio se lo sceglie lui!)</label>${pick('c_avatar', '🦊')}</div>
+      <label class="switch"><span><b>Carica missioni e premi di esempio</b><div class="small muted">Zaino, compiti, doccia, schermi off… modificabili</div></span><input type="checkbox" name="seed" checked></label>
+      <button class="btn primary block big">Iniziamo! 🚀</button>
+    </form></div>`;
+}
+
+function googleBlock() {
+  const id = S.status?.googleClientId;
+  if (!id) return '';
+  if (IS_NATIVE) {
+    return html`<button class="btn google block big" data-act="google-native">${{ __html: G_ICON }} Accedi con Google</button>`;
+  }
+  return html`<div class="google-btn" id="gsi-btn"></div>`;
+}
+
+const G_ICON = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.9 6.2C12.4 13.7 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.6c0-1.6-.1-3.1-.4-4.6H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.2 5.6c4.2-3.9 7.1-9.6 7.1-16.9z"/><path fill="#FBBC05" d="M10.5 28.5c-.5-1.4-.8-2.9-.8-4.5s.3-3.1.8-4.5l-7.9-6.2C.9 16.6 0 20.2 0 24s.9 7.4 2.6 10.7l7.9-6.2z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.2-5.6c-2 1.4-4.7 2.3-8.7 2.3-6.3 0-11.6-4.2-13.5-10l-7.9 6.2C6.6 42.6 14.6 48 24 48z"/></svg>';
+
+// Pulsante ufficiale Google Identity Services (solo browser).
+let gsiLoaded = null;
+function mountGoogleButton() {
+  const el = document.getElementById('gsi-btn');
+  if (!el || IS_NATIVE || IS_DEMO) return;
+  gsiLoaded ||= new Promise((ok, ko) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://accounts.google.com/gsi/client';
+    sc.async = true;
+    sc.onload = ok;
+    sc.onerror = ko;
+    document.head.append(sc);
+  });
+  gsiLoaded.then(() => {
+    window.google.accounts.id.initialize({
+      client_id: S.status.googleClientId,
+      callback: (r) => run(async () => { await api.googleLogin(r.credential); await enterApp(); }),
+    });
+    window.google.accounts.id.renderButton(el, { theme: 'filled_black', size: 'large', shape: 'pill', text: 'signin_with', locale: 'it' });
+  }).catch(() => { el.textContent = 'Accesso con Google non raggiungibile: usa il PIN'; el.classList.add('small', 'muted'); });
+}
+
+function serverView() {
+  return html`<div class="splash">
+    <div class="logo">${{ __html: LOGO }}</div>
+    <p class="muted">Inserisci l'indirizzo del server di famiglia (lo trovi nelle impostazioni o chiedilo a chi l'ha installato).</p>
+    <form data-form="server" class="card stack">
+      <div class="field"><label class="f" for="su">Indirizzo del server</label>
+        <input id="su" class="input" name="url" type="url" required placeholder="https://mfadhd.esempio.it" value="${CONFIG.serverUrl}"></div>
+      <button class="btn primary block big">Collega</button></form></div>`;
+}
+
+function pickerView() {
+  const st = S.status;
+  return html`<div class="splash">
+    <div><div class="logo">${{ __html: LOGO }}</div><div class="muted">${st.family}</div></div>
+    ${googleBlock()}
+    ${st.googleClientId ? html`<div class="small muted center">oppure scegli il profilo ed entra con il PIN</div>` : ''}
+    <h2>Chi gioca?</h2>
+    <div class="profiles">${st.members.map((m) => html`<button class="profile" data-act="pick" data-id="${m.id}">
+      <span class="avatar" style="--c:${m.color}">${m.avatar}</span>${m.name}
+      <span class="tiny muted">${m.role === 'parent' ? 'Genitore' : 'Giocatore'}</span></button>`)}</div>
+    ${IS_NATIVE ? html`<button class="btn ghost sm" data-act="change-server">Server: ${CONFIG.serverUrl}</button>` : ''}
+  </div>`;
+}
+
+function pinView() {
+  const m = S.status.members.find((x) => x.id === S.pickFor);
+  if (!m) { S.screen = 'picker'; return pickerView(); }
+  const head = html`<button class="btn ghost sm" data-act="back">← Indietro</button>
+    <div class="center"><div class="avatar" style="--c:${m.color};margin:0 auto;width:80px;height:80px;font-size:2.8rem;border-radius:28px">${m.avatar}</div>
+    <h1 style="margin-top:.6rem">${m.role === 'parent' ? `Ciao ${m.name}` : `Pronto, ${m.name}?`}</h1></div>`;
+  if (m.role === 'parent') {
+    return html`<div class="splash">${head}<form data-form="login" class="stack">
+      <input class="input" type="password" name="pin" required autocomplete="current-password" placeholder="Password" aria-label="Password">
+      <button class="btn primary block big">Entra</button></form></div>`;
+  }
+  return html`<div class="splash">${head}
+    <div class="pin-dots" aria-label="PIN">${Array.from({ length: Math.max(4, S.pin.length) }, (_, i) => html`<i class="${i < S.pin.length ? 'on' : ''}"></i>`)}</div>
+    <div class="pinpad">${['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((k) => html`<button data-act="pinkey" data-k="${k}">${k}</button>`)}
+      <button data-act="pinkey" data-k="del" aria-label="Cancella">⌫</button><button data-act="pinkey" data-k="0">0</button>
+      <button data-act="pin-ok" aria-label="Entra" style="background:linear-gradient(135deg,#2fd3b5,#3fb7ff);color:#08202a">▶</button></div></div>`;
+}
+
+// ---------- Render ----------
+function tabbar(tabs) {
+  const d = S.data;
+  const badge = (id) => {
+    if (id === 'board' && d.parent) return d.toValidate.length + d.parent.help.length + d.parent.redemptions.length + d.parent.proposals.length;
+    if (id === 'home') return d.toValidate.length + (d.praises.length ? 1 : 0);
+    return 0;
+  };
+  return html`<nav class="tabbar" aria-label="Sezioni">${tabs.map((t) => {
+    const n = badge(t.id);
+    return html`<button class="tab ${S.tab === t.id ? 'on' : ''}" data-act="tab" data-tab="${t.id}" aria-current="${S.tab === t.id ? 'page' : 'false'}">
+      <span class="ti">${t.icon}</span><span class="tl2">${t.label}</span>${n ? html`<span class="dot">${n}</span>` : ''}</button>`;
+  })}</nav>`;
+}
+
+function render() {
+  let out;
+  if (S.screen === 'loading') out = html`<div class="splash center"><div class="logo">${{ __html: LOGO }}</div><div class="muted">Carico…</div></div>`;
+  else if (S.screen === 'server') out = serverView();
+  else if (S.screen === 'setup') out = setupView();
+  else if (S.screen === 'picker') out = pickerView();
+  else if (S.screen === 'pin') out = pinView();
+  else {
+    const parent = S.data.me.role === 'parent';
+    out = html`${parent ? renderParent(S) : renderChild(S)}${tabbar(parent ? PARENT_TABS : CHILD_TABS)}`;
+  }
+  root.innerHTML = out.__html;
+  if (S.screen === 'picker') mountGoogleButton();
+  if (S.screen === 'main' && S.tab === 'stats' && S.stats) drawCharts(root, S.stats);
+}
+
+async function loadTab(tab) {
+  if (S.data?.me.role !== 'parent') return;
+  if (tab === 'quests') {
+    const r = await api.quests();
+    S.quests = r.quests; S.templates = r.templates;
+    render();
+  } else if (tab === 'family') {
+    S.settings = await api.settings();
+    render();
+  } else if (tab === 'stats') {
+    S.stats = await api.stats(14);
+    render();
+  }
+}
+
+// ---------- Aggiornamento periodico e notifiche in-app ----------
+async function refresh({ quiet = false } = {}) {
+  if (S.screen !== 'main') return;
+  let data;
+  try { data = await api.state(); } catch (err) {
+    if (err.status === 401) { S.screen = 'picker'; await loadStatus(); render(); }
+    return;
+  }
+  S.data = data;
+  await checkInbox();
+  if (S.tab === 'stats' && S.data.me.role === 'parent') { try { S.stats = await api.stats(14); } catch { /* */ } }
+  const editing = modalOpen() || S.breathing || (quiet && document.activeElement && root.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
+  if (!editing) render();
+}
+
+async function checkInbox() {
+  if (S.lastInbox === null) { S.lastInbox = S.data.inboxLast; return; }
+  if (S.data.inboxLast <= S.lastInbox) return;
+  const { items } = await api.inbox(S.lastInbox);
+  S.lastInbox = S.data.inboxLast;
+  for (const n of items) {
+    if (n.kind === 'validated') celebrate({ icon: '🎉', xp: n.title.replace('🎉 ', ''), title: 'Missione convalidata!', text: n.body });
+    else if (n.kind === 'levelup') celebrate({ icon: '🆙', title: n.title, text: n.body, levelUp: true });
+    else if (n.kind === 'monster') celebrate({ icon: '🌈', title: n.title, text: n.body, levelUp: true });
+    else { toast(n.title, n.body); if (['nudge', 'validate', 'help', 'praise'].includes(n.kind)) sound.chime(); }
+  }
+}
+
+setInterval(() => { if (document.visibilityState === 'visible') refresh({ quiet: true }); }, 15_000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh({ quiet: true }); });
+
+// ---------- Web Push ----------
+function urlB64ToUint8Array(b64) {
+  const pad = '='.repeat((4 - (b64.length % 4)) % 4);
+  const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
+}
+
+async function subscribe() {
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8Array(S.data.vapidPublicKey) });
+  await api.pushSubscribe(sub.toJSON());
+}
+
+// Notifiche dell'app Android (Firebase Cloud Messaging).
+async function registerNativePush(ask) {
+  const n = native();
+  if (!n || !BUILD.fcm || !S.status?.fcm) return false;
+  if (!ask && (await n.pushStatus()) !== 'granted') return false;
+  const ok = await n.registerPush(
+    (token) => api.fcmRegister(token).catch(() => {}),
+    () => { S.tab = S.data?.me.role === 'parent' ? 'board' : 'home'; refresh(); },
+    () => refresh(),
+  );
+  if (ok) { S.pushOk = true; store.set('localStorage', 'dq_push', '1'); }
+  return ok;
+}
+
+async function enablePush() {
+  if (IS_NATIVE) {
+    if (!BUILD.fcm || !S.status?.fcm) { toast('Notifiche push non ancora configurate', 'Manca la configurazione Firebase nell\'app o sul server (vedi SETUP-ANDROID.md).', { error: true }); return; }
+    const ok = await registerNativePush(true);
+    toast(ok ? 'Notifiche attive 🔔' : 'Notifiche non autorizzate', ok ? 'I promemoria arrivano anche ad app chiusa.' : 'Puoi attivarle dalle impostazioni di Android.', { error: !ok });
+    render();
+    return;
+  }
+  if (IS_DEMO) { toast('Nella demo le notifiche sono simulate', 'Nell\'app vera arrivano sul telefono e su Alexa.'); return; }
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    toast('Notifiche non supportate qui', 'Su iPhone aggiungi l\'app alla schermata Home e aprila da lì.', { error: true });
+    return;
+  }
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') { toast('Notifiche non autorizzate', 'Puoi riattivarle dalle impostazioni del browser.', { error: true }); return; }
+  await subscribe();
+  await api.pushTest();
+  S.pushOk = true;
+  store.set('localStorage', 'dq_push', '1');
+  render();
+}
+
+// Se il dispositivo ha già il permesso, lega l'iscrizione al profilo attuale.
+async function rebindPush() {
+  if (IS_DEMO || !('serviceWorker' in navigator) || !('PushManager' in window)) return;
+  if (Notification.permission !== 'granted') return;
+  try { await subscribe(); S.pushOk = true; store.set('localStorage', 'dq_push', '1'); } catch { /* riproveremo */ }
+}
+
+// Azioni arrivate dal service worker (tocco su una notifica).
+if (!IS_DEMO) {
+  try { navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.type === 'refresh') refresh(); }); } catch { /* */ }
+}
+
+// ---------- Avvio ----------
+async function loadStatus() { S.status = await api.status(); }
+
+let actionsReady = false;
+async function boot() {
+  if (!actionsReady) { childActions(on, ctx); parentActions(on, ctx); actionsReady = true; }
+  if (!IS_DEMO && !IS_NATIVE && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  if (IS_NATIVE && !CONFIG.serverUrl) { S.screen = 'server'; render(); return; }
+  render();
+  try {
+    await loadStatus();
+    if (S.status.needsSetup) { S.screen = 'setup'; render(); return; }
+    await enterApp();
+  } catch (err) {
+    if (err.status === 401) { S.screen = 'picker'; render(); return; }
+    root.innerHTML = html`<div class="splash center"><div class="logo">${{ __html: LOGO }}</div><p>Non riesco a contattare il server.</p>
+      <button class="btn primary" data-act="reload">Riprova</button>
+      ${IS_NATIVE ? html`<button class="btn ghost" data-act="change-server">Cambia indirizzo del server</button>` : ''}</div>`.__html;
+  }
+}
+
+if (IS_DEMO) import('./demo-bar.js').then((m) => m.mountDemoBar(ctx, { enterApp, loadStatus }));
+boot();

@@ -1,0 +1,17 @@
+{
+  "appId": "it.ubiquint.mfadhd",
+  "appName": "My F*cking ADHD",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#0e0f24"
+  },
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": ["badge", "sound", "alert"]
+    },
+    "SocialLogin": {
+      "providers": { "google": true, "facebook": false, "apple": false, "twitter": false },
+      "logLevel": 1
+    }
+  }
+}

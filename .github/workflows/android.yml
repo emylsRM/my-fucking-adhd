@@ -1,0 +1,120 @@
+name: APK Android
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test del server
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  apk:
+    name: Compila e pubblica l'APK
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      MFA_SERVER_URL: ${{ vars.MFA_SERVER_URL }}
+      MFA_VERSION_CODE: ${{ github.run_number }}
+      MFA_VERSION_NAME: 1.0.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            app/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Dipendenze
+        run: |
+          npm ci
+          npm ci --prefix app
+
+      - name: Firebase (google-services.json)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            echo "$GOOGLE_SERVICES_JSON" | base64 -d > app/android/app/google-services.json
+            echo "Firebase configurato: notifiche push attive"
+          else
+            echo "::warning::Segreto GOOGLE_SERVICES_JSON assente: l'APK funziona ma senza notifiche push (vedi SETUP-ANDROID.md)"
+          fi
+
+      - name: Interfaccia e progetto Android
+        working-directory: app
+        run: |
+          npm run build
+          npx cap sync android
+
+      - name: Chiave di firma
+        env:
+          KS: ${{ secrets.MFA_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/mfa.jks"
+            echo "MFA_KEYSTORE_FILE=$RUNNER_TEMP/mfa.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Chiave di firma assente: APK firmato con una chiave di debug temporanea"
+          fi
+
+      - name: Compila APK
+        working-directory: app/android
+        env:
+          MFA_KEYSTORE_PASSWORD: ${{ secrets.MFA_KEYSTORE_PASSWORD }}
+          MFA_KEY_ALIAS: ${{ secrets.MFA_KEY_ALIAS }}
+          MFA_KEY_PASSWORD: ${{ secrets.MFA_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          if [ -n "$MFA_KEYSTORE_FILE" ]; then
+            ./gradlew --no-daemon assembleRelease
+            cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/my-fucking-adhd.apk"
+          else
+            ./gradlew --no-daemon assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/my-fucking-adhd.apk"
+          fi
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          echo "### Certificato di firma (SHA-1 da registrare su Google Cloud)" >> "$GITHUB_STEP_SUMMARY"
+          "$APKSIGNER" verify --print-certs "$RUNNER_TEMP/my-fucking-adhd.apk" | grep -E "SHA-1|SHA-256" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: my-fucking-adhd-apk
+          path: ${{ runner.temp }}/my-fucking-adhd.apk
+
+      - name: Pubblica la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v1.0.${{ github.run_number }}"
+          cp "$RUNNER_TEMP/my-fucking-adhd.apk" "my-fucking-adhd-$TAG.apk"
+          gh release create "$TAG" "my-fucking-adhd-$TAG.apk" \
+            --title "My F*cking ADHD $TAG" \
+            --notes "APK compilato automaticamente dal commit ${{ github.sha }}. Installalo sul telefono Android (consenti l'installazione da questa fonte)." \
+            --latest

@@ -1,0 +1,4 @@
+{$DQ_DOMAIN} {
+	encode gzip
+	reverse_proxy mfadhd:8080
+}

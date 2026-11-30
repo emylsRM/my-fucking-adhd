@@ -1,0 +1,12 @@
+node_modules
+data
+dist
+.env
+graphify-out
+demo
+tools
+app
+.github
+secrets
+.git
+*.md

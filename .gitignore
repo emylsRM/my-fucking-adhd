@@ -1,0 +1,13 @@
+node_modules/
+data/
+dist/
+.env
+graphify-out/
+*.db
+*.db-*
+app/www/
+app/android/app/google-services.json
+secrets/*
+!secrets/README.txt
+*.jks
+*.keystore

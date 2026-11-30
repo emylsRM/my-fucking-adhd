@@ -1,0 +1,598 @@
+// API REST dell'app.
+import express from 'express';
+import crypto from 'node:crypto';
+import { db, allSettings, setSetting, logEvent, member, DEFAULT_SETTINGS } from './db.js';
+import {
+  hashPin, verifyPin, createSession, destroySession, requireAuth, requireParent,
+  loginAllowed, loginFailed, loginSucceeded,
+} from './auth.js';
+import * as E from './engine.js';
+import { notify, speak, alexaUsage, VAPID_PUBLIC } from './notify.js';
+import { verifyGoogleIdToken, googleWebClientId, fcmEnabled } from './google.js';
+import { dayKey, weekKey, weekDays, addDays, atTime } from './time.js';
+import { levelInfo, computeStreak, computeBadges, MONSTER } from '../shared/game.js';
+import { seedFamily, insertQuest, QUEST_TEMPLATES } from './seed.js';
+
+export const api = express.Router();
+
+// ---------- Validazione input ----------
+const str = (v, max = 80) => (typeof v === 'string' && v.trim() && v.trim().length <= max ? v.trim() : null);
+const int = (v, min, max) => (Number.isInteger(Number(v)) && Number(v) >= min && Number(v) <= max ? Number(v) : null);
+const hhmm = (v) => (typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : null);
+const bad = (msg) => E.httpError(400, msg);
+const childPin = (v) => (typeof v === 'string' && /^\d{4,8}$/.test(v) ? v : null);
+const parentPin = (v) => (typeof v === 'string' && v.length >= 6 && v.length <= 128 ? v : null);
+const email = (v) => (typeof v === 'string' && /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/.test(v.trim()) ? v.trim().toLowerCase() : null);
+const COLORS = ['#8b7bff', '#2fd3b5', '#ffb84d', '#ff6b8b', '#4db5ff', '#a3e05a'];
+
+// ---------- Setup iniziale ----------
+export const setupState = {
+  token: process.env.SETUP_TOKEN || crypto.randomBytes(4).toString('hex').toUpperCase(),
+};
+const needsSetup = () => db.prepare('SELECT COUNT(*) c FROM members').get().c === 0;
+
+api.get('/status', (_req, res) => {
+  res.json({
+    needsSetup: needsSetup(),
+    family: allSettings().family_name,
+    members: db.prepare('SELECT id, name, role, avatar, color FROM members ORDER BY role DESC, id').all(),
+    googleClientId: googleWebClientId(),
+    fcm: fcmEnabled(),
+  });
+});
+
+api.post('/setup', (req, res) => {
+  if (!needsSetup()) throw E.httpError(409, 'Configurazione già completata');
+  const b = req.body || {};
+  const tok = String(b.token || '');
+  if (tok.length !== setupState.token.length ||
+      !crypto.timingSafeEqual(Buffer.from(tok.toUpperCase()), Buffer.from(setupState.token))) {
+    throw E.httpError(403, 'Codice di configurazione errato (lo trovi nel log del server)');
+  }
+  const pName = str(b.parent?.name, 30), cName = str(b.child?.name, 30);
+  const pPin = parentPin(b.parent?.pin), cPin = childPin(b.child?.pin);
+  if (!pName || !cName) throw bad('Inserisci i nomi');
+  if (!pPin) throw bad('La password del genitore deve avere almeno 6 caratteri');
+  if (!cPin) throw bad('Il PIN del ragazzo deve avere da 4 a 8 cifre');
+  const now = Date.now();
+  const ins = db.prepare('INSERT INTO members(name, role, avatar, color, pin_hash, google_email, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  const ids = db.transaction(() => {
+    const p = ins.run(pName, 'parent', str(b.parent.avatar, 8) || '🦉', COLORS[2], hashPin(pPin), email(b.parent.google_email), now).lastInsertRowid;
+    const c = ins.run(cName, 'child', str(b.child.avatar, 8) || '🦊', COLORS[0], hashPin(cPin), email(b.child.google_email), now).lastInsertRowid;
+    if (str(b.family_name, 40)) setSetting('family_name', str(b.family_name, 40));
+    if (b.seed !== false) seedFamily(Number(c), Number(p));
+    return { p: Number(p), c: Number(c) };
+  })();
+  res.json({ ok: true, token: createSession(res, req, ids.p) });
+});
+
+// ---------- Accesso ----------
+api.post('/login', (req, res) => {
+  const id = int(req.body?.member_id, 1, 1e9);
+  const key = `${req.ip}|${id}`;
+  const allowed = loginAllowed(key);
+  if (!allowed.ok) throw E.httpError(429, `Troppi tentativi: riprova tra ${allowed.wait} secondi`);
+  const m = id && member(id);
+  if (!m || !verifyPin(String(req.body?.pin ?? ''), m.pin_hash)) {
+    loginFailed(key);
+    throw E.httpError(401, 'PIN non corretto');
+  }
+  loginSucceeded(key);
+  res.json({ ok: true, token: createSession(res, req, m.id) });
+});
+
+// Accesso con Google: l'email verificata deve essere associata a un profilo.
+api.post('/auth/google', async (req, res) => {
+  const key = `${req.ip}|google`;
+  const allowed = loginAllowed(key);
+  if (!allowed.ok) throw E.httpError(429, `Troppi tentativi: riprova tra ${allowed.wait} secondi`);
+  const credential = typeof req.body?.credential === 'string' ? req.body.credential : '';
+  if (!credential || credential.length > 4096) throw bad('Credenziale mancante');
+  const g = await verifyGoogleIdToken(credential);
+  const m = db.prepare('SELECT * FROM members WHERE google_email = ?').get(g.email);
+  if (!m) {
+    loginFailed(key);
+    throw E.httpError(403, `L'account ${g.email} non è collegato a nessun profilo: un genitore può aggiungerlo in Famiglia`);
+  }
+  loginSucceeded(key);
+  res.json({ ok: true, token: createSession(res, req, m.id), member: { id: m.id, name: m.name } });
+});
+
+api.post('/logout', (req, res) => {
+  destroySession(req, res);
+  res.json({ ok: true });
+});
+
+// ---------- Stato completo per la schermata ----------
+function runDto(r) {
+  const q = db.prepare('SELECT * FROM quests WHERE id = ?').get(r.quest_id);
+  const a = member(r.assignee_id);
+  return {
+    id: r.id, day: r.day, status: r.status, due_at: r.due_at, nudges: r.nudges, snoozed: !!r.snoozed,
+    claimed_at: r.claimed_at, done_at: r.done_at, note: r.note, xp_awarded: r.xp_awarded,
+    steps_done: JSON.parse(r.steps_done), escalated: !!r.escalated,
+    quest_id: q.id, title: q.title, icon: q.icon, steps: JSON.parse(q.steps), time: q.time,
+    duration_min: q.duration_min, xp: q.xp, repeat_min: q.repeat_min,
+    assignee: { id: a.id, name: a.name, avatar: a.avatar, color: a.color, role: a.role },
+  };
+}
+
+function playerStats(m) {
+  const wk = weekKey();
+  const days = weekDays(wk);
+  const weekXp = db.prepare(`SELECT COALESCE(SUM(xp_awarded),0) s FROM runs WHERE assignee_id = ? AND day BETWEEN ? AND ?`)
+    .get(m.id, days[0], days[6]).s;
+  const streak = computeStreak(E.streakInput(m.id), (d) => weekKey(d));
+  return { weekXp, streak: streak.streak, shieldsUsed: streak.shieldsUsed };
+}
+
+function badgesFor(m) {
+  const count = (type) => db.prepare('SELECT COUNT(*) c FROM events WHERE member_id = ? AND type = ?').get(m.id, type).c;
+  const onTime = db.prepare(`SELECT COUNT(*) c FROM runs r JOIN quests q ON q.id = r.quest_id
+                             WHERE r.assignee_id = ? AND r.status = 'done' AND r.claimed_at IS NOT NULL
+                             AND r.claimed_at <= r.due_at + q.repeat_min * 60000`).get(m.id).c;
+  return computeBadges({
+    done: db.prepare(`SELECT COUNT(*) c FROM runs WHERE assignee_id = ? AND status = 'done'`).get(m.id).c,
+    onTime,
+    streak: playerStats(m).streak,
+    calmedWeeks: db.prepare('SELECT COUNT(*) c FROM weeks WHERE calmed_at IS NOT NULL').get().c,
+    helpCount: count('help'),
+    breathCount: count('breathe'),
+    proposals: db.prepare('SELECT COUNT(*) c FROM rewards WHERE proposed_by = ?').get(m.id).c,
+  });
+}
+
+// Missioni completate senza nessun intervento di persona dei genitori.
+function autonomyCount(memberId, fromDay, toDay) {
+  return db.prepare(`SELECT COUNT(*) c FROM runs r WHERE r.assignee_id = ? AND r.status = 'done' AND r.day BETWEEN ? AND ?
+                     AND NOT EXISTS (SELECT 1 FROM interventions i WHERE i.run_id = r.id)`).get(memberId, fromDay, toDay).c;
+}
+
+function publicMember(m, full = false) {
+  const base = { id: m.id, name: m.name, role: m.role, avatar: m.avatar, color: m.color, plays: !!m.plays,
+    xp: m.xp, gems: m.gems, level: levelInfo(m.xp) };
+  if (full) Object.assign(base, { alexa_device: m.alexa_device || '', google_device: m.google_device || '', google_email: m.google_email || '', share_mood: !!m.share_mood });
+  return base;
+}
+
+api.get('/state', requireAuth, (req, res) => {
+  E.syncState();
+  const me = member(req.user.id);
+  const today = dayKey();
+  const all = db.prepare('SELECT * FROM members ORDER BY role DESC, id').all();
+  const players = all.filter((m) => m.role === 'child' || m.plays);
+  const myRuns = db.prepare('SELECT * FROM runs WHERE assignee_id = ? AND day = ? ORDER BY due_at').all(me.id, today).map(runDto);
+  const openClaims = db.prepare(`SELECT * FROM runs WHERE status = 'claimed' AND day >= ? ORDER BY claimed_at`).all(addDays(today, -1));
+  const toValidate = openClaims.filter((r) => E.canValidate(me, r)).map(runDto);
+  const s = allSettings();
+
+  const state = {
+    today,
+    me: { ...publicMember(me, true), ...playerStats(me) },
+    family: s.family_name,
+    reminderMode: s.reminder_mode,
+    vapidPublicKey: VAPID_PUBLIC,
+    members: all.map((m) => ({ ...publicMember(m, me.role === 'parent'), ...(m.role === 'child' || m.plays ? playerStats(m) : {}) })),
+    leaderboard: players.map((m) => ({ id: m.id, name: m.name, avatar: m.avatar, color: m.color, ...playerStats(m) }))
+      .sort((a, b) => b.weekXp - a.weekXp),
+    runs: myRuns,
+    toValidate,
+    monster: E.monsterState(),
+    autonomyWeek: autonomyCount(me.id, weekDays(weekKey(today))[0], today),
+    badges: badgesFor(me),
+    praises: db.prepare(`SELECT p.id, p.text, p.created_at, m.name from_name, m.avatar from_avatar
+                         FROM praises p JOIN members m ON m.id = p.from_id
+                         WHERE p.to_id = ? AND p.seen = 0 ORDER BY p.id DESC LIMIT 5`).all(me.id),
+    rewards: db.prepare(`SELECT * FROM rewards WHERE status = 'active' ORDER BY cost`).all(),
+    myProposals: db.prepare(`SELECT * FROM rewards WHERE status = 'proposed' AND proposed_by = ?`).all(me.id),
+    myRedemptions: db.prepare(`SELECT r.*, w.title, w.icon FROM redemptions r JOIN rewards w ON w.id = r.reward_id
+                               WHERE r.member_id = ? ORDER BY r.id DESC LIMIT 10`).all(me.id),
+    inboxLast: db.prepare('SELECT COALESCE(MAX(id),0) m FROM inbox WHERE member_id = ?').get(me.id).m,
+  };
+
+  if (me.role === 'parent') {
+    const wk = weekDays(weekKey(today));
+    state.parent = {
+      help: db.prepare(`SELECT * FROM runs WHERE status = 'help' AND day = ?`).all(today).map(runDto),
+      escalated: db.prepare(`SELECT * FROM runs WHERE status = 'active' AND escalated = 1 AND day = ?`).all(today).map(runDto),
+      todayAll: db.prepare('SELECT * FROM runs WHERE day = ? ORDER BY due_at').all(today).map(runDto),
+      redemptions: db.prepare(`SELECT r.*, w.title, w.icon, m.name member_name, m.avatar member_avatar
+                               FROM redemptions r JOIN rewards w ON w.id = r.reward_id JOIN members m ON m.id = r.member_id
+                               WHERE r.status = 'pending' ORDER BY r.id`).all(),
+      proposals: db.prepare(`SELECT w.*, m.name member_name, m.avatar member_avatar FROM rewards w
+                             LEFT JOIN members m ON m.id = w.proposed_by WHERE w.status = 'proposed'`).all(),
+      moods: db.prepare(`SELECT o.mood, o.created_at, m.name, m.avatar FROM moods o JOIN members m ON m.id = o.member_id
+                         WHERE o.shared = 1 AND o.created_at > ? ORDER BY o.id DESC LIMIT 20`).all(Date.now() - 7 * 86_400_000),
+      praiseCount: db.prepare(`SELECT COUNT(*) c FROM praises WHERE from_id = ? AND created_at > ?`)
+        .get(me.id, new Date(`${wk[0]}T00:00:00`).getTime()).c,
+      week: players.map((m) => {
+        const r = db.prepare(`SELECT COUNT(*) total,
+                                COALESCE(SUM(CASE WHEN status='done' THEN 1 ELSE 0 END),0) done,
+                                COALESCE(SUM(CASE WHEN status='excused' THEN 1 ELSE 0 END),0) excused,
+                                COALESCE(SUM(CASE WHEN status='missed' THEN 1 ELSE 0 END),0) missed
+                              FROM runs WHERE assignee_id = ? AND day BETWEEN ? AND ? AND due_at <= ?`)
+          .get(m.id, wk[0], wk[6], Date.now());
+        const interventions = db.prepare('SELECT COUNT(*) c FROM interventions WHERE child_id = ? AND created_at >= ?')
+          .get(m.id, atTime(wk[0], '00:00')).c;
+        return { id: m.id, name: m.name, avatar: m.avatar, ...r, interventions, autonomy: autonomyCount(m.id, wk[0], today) };
+      }),
+      alexaUsage: alexaUsage(),
+      alexaProvider: s.alexa_provider,
+    };
+  }
+  res.json(state);
+});
+
+// ---------- Missioni del giorno ----------
+function loadRun(req) {
+  const id = int(req.params.id, 1, 1e12);
+  const r = id && E.runById(id);
+  if (!r) throw E.httpError(404, 'Missione non trovata');
+  return r;
+}
+
+function ownOrParent(req, run) {
+  if (run.assignee_id !== req.user.id && req.user.role !== 'parent') throw E.httpError(403, 'Non è una tua missione');
+}
+
+api.post('/runs/:id/claim', requireAuth, async (req, res) => {
+  const r = loadRun(req); ownOrParent(req, r);
+  await E.claim(r, req.user); res.json({ ok: true });
+});
+api.post('/runs/:id/step', requireAuth, (req, res) => {
+  const r = loadRun(req); ownOrParent(req, r);
+  E.toggleStep(r, int(req.body?.index, 0, 50) ?? -1, !!req.body?.done); res.json({ ok: true });
+});
+api.post('/runs/:id/snooze', requireAuth, async (req, res) => {
+  const r = loadRun(req); ownOrParent(req, r);
+  await E.snooze(r, req.user); res.json({ ok: true });
+});
+api.post('/runs/:id/help', requireAuth, async (req, res) => {
+  const r = loadRun(req); ownOrParent(req, r);
+  await E.askHelp(r, req.user); res.json({ ok: true });
+});
+api.post('/runs/:id/validate', requireAuth, async (req, res) => {
+  const reward = await E.validate(loadRun(req), req.user, str(req.body?.praise, 200));
+  res.json({ ok: true, reward });
+});
+api.post('/runs/:id/reject', requireAuth, async (req, res) => {
+  await E.reject(loadRun(req), req.user, str(req.body?.note, 200)); res.json({ ok: true });
+});
+api.post('/runs/:id/resume', requireParent, async (req, res) => {
+  await E.resume(loadRun(req), req.user); res.json({ ok: true });
+});
+api.post('/runs/:id/intervene', requireParent, async (req, res) => {
+  const m = await E.intervene(loadRun(req), req.user);
+  res.json({ ok: true, monster: m });
+});
+api.post('/runs/:id/excuse', requireParent, async (req, res) => {
+  await E.excuse(loadRun(req), req.user); res.json({ ok: true });
+});
+
+// ---------- Gestione missioni (genitori) ----------
+function questFromBody(b) {
+  const days = Array.isArray(b.days) ? [...new Set(b.days.map(Number).filter((d) => d >= 0 && d <= 6))].sort() : null;
+  const steps = Array.isArray(b.steps) ? b.steps.map((s) => str(s, 80)).filter(Boolean).slice(0, 10) : [];
+  const q = {
+    assignee_id: int(b.assignee_id, 1, 1e9), title: str(b.title, 60), icon: str(b.icon, 8) || '⭐',
+    time: hhmm(b.time), days, steps,
+    duration_min: int(b.duration_min ?? 10, 1, 240), xp: int(b.xp ?? 20, 5, 200),
+    repeat_min: int(b.repeat_min ?? 5, 1, 60), max_nudges: int(b.max_nudges ?? 6, 1, 30),
+    alexa: b.alexa ? 1 : 0, active: b.active === false ? 0 : 1,
+  };
+  if (!q.assignee_id || !member(q.assignee_id)) throw bad('Scegli a chi è assegnata la missione');
+  if (!q.title) throw bad('Dai un nome alla missione');
+  if (!q.time) throw bad('Orario non valido');
+  if (!q.days?.length) throw bad('Scegli almeno un giorno');
+  for (const k of ['duration_min', 'xp', 'repeat_min', 'max_nudges']) if (q[k] === null) throw bad(`Valore non valido: ${k}`);
+  return q;
+}
+
+const questDto = (q) => ({ ...q, steps: JSON.parse(q.steps), days: JSON.parse(q.days), alexa: !!q.alexa, active: !!q.active });
+
+api.get('/quests', requireParent, (_req, res) => {
+  res.json({ quests: db.prepare('SELECT * FROM quests ORDER BY assignee_id, time').all().map(questDto), templates: QUEST_TEMPLATES });
+});
+
+api.post('/quests', requireParent, (req, res) => {
+  const q = questFromBody(req.body || {});
+  const id = insertQuest(q.assignee_id, q);
+  if (!q.active) db.prepare('UPDATE quests SET active = 0 WHERE id = ?').run(id);
+  res.json({ ok: true, id: Number(id) });
+});
+
+api.put('/quests/:id', requireParent, (req, res) => {
+  const id = int(req.params.id, 1, 1e12);
+  if (!id || !db.prepare('SELECT 1 FROM quests WHERE id = ?').get(id)) throw E.httpError(404, 'Missione non trovata');
+  const q = questFromBody(req.body || {});
+  db.prepare(`UPDATE quests SET assignee_id=@assignee_id, title=@title, icon=@icon, steps=@steps, time=@time, days=@days,
+              duration_min=@duration_min, xp=@xp, repeat_min=@repeat_min, max_nudges=@max_nudges, alexa=@alexa,
+              active=@active, updated_at=@now WHERE id=@id`)
+    .run({ ...q, steps: JSON.stringify(q.steps), days: JSON.stringify(q.days), id, now: Date.now() });
+  E.syncTodayRun(db.prepare('SELECT * FROM quests WHERE id = ?').get(id));
+  res.json({ ok: true });
+});
+
+api.delete('/quests/:id', requireParent, (req, res) => {
+  const id = int(req.params.id, 1, 1e12);
+  // Lo storico resta: la missione viene solo disattivata e tolta da oggi se non partita.
+  db.prepare('UPDATE quests SET active = 0, updated_at = ? WHERE id = ?').run(Date.now(), id);
+  db.prepare(`DELETE FROM runs WHERE quest_id = ? AND status = 'waiting'`).run(id);
+  res.json({ ok: true });
+});
+
+// ---------- Premi ----------
+api.post('/rewards', requireAuth, (req, res) => {
+  const title = str(req.body?.title, 60);
+  if (!title) throw bad('Scrivi il premio');
+  const icon = str(req.body?.icon, 8) || '🎁';
+  if (req.user.role === 'parent') {
+    const cost = int(req.body?.cost, 1, 10000);
+    if (!cost) throw bad('Costo non valido');
+    db.prepare(`INSERT INTO rewards(title, icon, cost, status, created_at) VALUES (?, ?, ?, 'active', ?)`).run(title, icon, cost, Date.now());
+  } else {
+    // Il ragazzo propone, il genitore decide il costo: si negozia insieme.
+    db.prepare(`INSERT INTO rewards(title, icon, cost, status, proposed_by, created_at) VALUES (?, ?, 0, 'proposed', ?, ?)`)
+      .run(title, icon, req.user.id, Date.now());
+    for (const p of db.prepare("SELECT id FROM members WHERE role = 'parent'").all()) {
+      notify(p.id, { kind: 'proposal', title: `🤝 Nuova proposta da ${req.user.name}`, body: `${icon} ${title}: decidete insieme quante gemme vale.` });
+    }
+  }
+  res.json({ ok: true });
+});
+
+api.put('/rewards/:id', requireParent, (req, res) => {
+  const id = int(req.params.id, 1, 1e12);
+  const w = db.prepare('SELECT * FROM rewards WHERE id = ?').get(id);
+  if (!w) throw E.httpError(404, 'Premio non trovato');
+  const title = str(req.body?.title, 60) || w.title;
+  const icon = str(req.body?.icon, 8) || w.icon;
+  const cost = int(req.body?.cost ?? w.cost, 1, 10000);
+  const status = ['active', 'archived'].includes(req.body?.status) ? req.body.status : w.status;
+  if (!cost) throw bad('Costo non valido');
+  db.prepare('UPDATE rewards SET title = ?, icon = ?, cost = ?, status = ? WHERE id = ?').run(title, icon, cost, status, id);
+  if (w.status === 'proposed' && status === 'active' && w.proposed_by) {
+    notify(w.proposed_by, { kind: 'proposal_ok', title: '🤝 Proposta accettata!', body: `«${title}» è nel negozio: costa ${cost} 💎` });
+  }
+  res.json({ ok: true });
+});
+
+api.post('/rewards/:id/redeem', requireAuth, (req, res) => {
+  const id = int(req.params.id, 1, 1e12);
+  const w = db.prepare(`SELECT * FROM rewards WHERE id = ? AND status = 'active'`).get(id);
+  if (!w) throw E.httpError(404, 'Premio non disponibile');
+  const ok = db.transaction(() => {
+    const m = member(req.user.id);
+    if (m.gems < w.cost) return false;
+    db.prepare('UPDATE members SET gems = gems - ? WHERE id = ?').run(w.cost, m.id);
+    db.prepare('INSERT INTO redemptions(reward_id, member_id, cost, created_at) VALUES (?, ?, ?, ?)').run(w.id, m.id, w.cost, Date.now());
+    return true;
+  })();
+  if (!ok) throw E.httpError(409, 'Gemme non ancora sufficienti: ci sei quasi!');
+  for (const p of db.prepare("SELECT id FROM members WHERE role = 'parent'").all()) {
+    if (p.id !== req.user.id) notify(p.id, { kind: 'redeem', title: `🎁 ${req.user.name} vuole un premio`, body: `${w.icon} ${w.title} (${w.cost} 💎)` });
+  }
+  res.json({ ok: true });
+});
+
+api.post('/redemptions/:id/:decision', requireParent, (req, res) => {
+  const id = int(req.params.id, 1, 1e12);
+  const decision = req.params.decision;
+  if (!['approve', 'decline'].includes(decision)) throw bad('Decisione non valida');
+  const r = db.prepare(`SELECT r.*, w.title, w.icon FROM redemptions r JOIN rewards w ON w.id = r.reward_id WHERE r.id = ?`).get(id);
+  if (!r || r.status !== 'pending') throw E.httpError(404, 'Richiesta non trovata');
+  db.transaction(() => {
+    db.prepare('UPDATE redemptions SET status = ?, decided_at = ? WHERE id = ?')
+      .run(decision === 'approve' ? 'approved' : 'declined', Date.now(), id);
+    if (decision === 'decline') db.prepare('UPDATE members SET gems = gems + ? WHERE id = ?').run(r.cost, r.member_id);
+  })();
+  notify(r.member_id, decision === 'approve'
+    ? { kind: 'redeem_ok', title: '🎁 Premio sbloccato!', body: `${r.icon} ${r.title}: goditelo!` }
+    : { kind: 'redeem_later', title: '🎁 Premio rimandato', body: `${r.icon} ${r.title}: per ora non si può, le gemme ti sono state restituite. Ne parliamo?` });
+  res.json({ ok: true });
+});
+
+// ---------- Lodi, umore, respiro ----------
+api.post('/praise', requireAuth, (req, res) => {
+  const to = int(req.body?.to_id, 1, 1e9);
+  const text = str(req.body?.text, 200);
+  if (!to || !member(to) || to === req.user.id) throw bad('Destinatario non valido');
+  if (!text) throw bad('Scrivi un messaggio');
+  db.prepare('INSERT INTO praises(from_id, to_id, text, created_at) VALUES (?, ?, ?, ?)').run(req.user.id, to, text, Date.now());
+  notify(to, { kind: 'praise', title: `💌 Messaggio da ${req.user.name}`, body: text });
+  res.json({ ok: true });
+});
+
+api.post('/praises/seen', requireAuth, (req, res) => {
+  db.prepare('UPDATE praises SET seen = 1 WHERE to_id = ?').run(req.user.id);
+  res.json({ ok: true });
+});
+
+api.post('/mood', requireAuth, (req, res) => {
+  const mood = int(req.body?.mood, 1, 5);
+  if (!mood) throw bad('Umore non valido');
+  const m = member(req.user.id);
+  db.prepare('INSERT INTO moods(member_id, mood, shared, created_at) VALUES (?, ?, ?, ?)').run(m.id, mood, m.share_mood, Date.now());
+  res.json({ ok: true, shared: !!m.share_mood });
+});
+
+api.put('/me/share-mood', requireAuth, (req, res) => {
+  db.prepare('UPDATE members SET share_mood = ? WHERE id = ?').run(req.body?.share ? 1 : 0, req.user.id);
+  res.json({ ok: true });
+});
+
+api.post('/breathe', requireAuth, (req, res) => {
+  logEvent(req.user.id, 'breathe');
+  res.json({ ok: true });
+});
+
+// ---------- Notifiche in-app ----------
+api.get('/inbox', requireAuth, (req, res) => {
+  const after = int(req.query.after ?? 0, 0, 1e12) ?? 0;
+  res.json({ items: db.prepare('SELECT * FROM inbox WHERE member_id = ? AND id > ? ORDER BY id LIMIT 20').all(req.user.id, after) });
+});
+
+api.post('/push/fcm', requireAuth, (req, res) => {
+  const token = str(req.body?.token, 4096);
+  if (!token || !/^[\w:.-]+$/.test(token)) throw bad('Token non valido');
+  db.prepare(`INSERT INTO fcm_tokens(member_id, token, created_at) VALUES (?, ?, ?)
+              ON CONFLICT(token) DO UPDATE SET member_id = excluded.member_id`).run(req.user.id, token, Date.now());
+  res.json({ ok: true });
+});
+
+api.post('/push/subscribe', requireAuth, (req, res) => {
+  const s = req.body || {};
+  let url;
+  try { url = new URL(s.endpoint); } catch { throw bad('Iscrizione non valida'); }
+  if (url.protocol !== 'https:' || !str(s.keys?.p256dh, 200) || !str(s.keys?.auth, 100)) throw bad('Iscrizione non valida');
+  db.prepare(`INSERT INTO push_subs(member_id, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?)
+              ON CONFLICT(endpoint) DO UPDATE SET member_id = excluded.member_id, p256dh = excluded.p256dh, auth = excluded.auth`)
+    .run(req.user.id, url.href, s.keys.p256dh, s.keys.auth, Date.now());
+  res.json({ ok: true });
+});
+
+api.post('/push/test', requireAuth, async (req, res) => {
+  await notify(req.user.id, { kind: 'test', title: '🔔 Notifiche attive!', body: 'Da ora i promemoria arrivano anche qui.' });
+  res.json({ ok: true });
+});
+
+// ---------- Famiglia (genitori) ----------
+api.post('/members', requireParent, (req, res) => {
+  const b = req.body || {};
+  const role = b.role === 'parent' ? 'parent' : 'child';
+  const name = str(b.name, 30);
+  const pin = role === 'parent' ? parentPin(b.pin) : childPin(b.pin);
+  if (!name) throw bad('Inserisci il nome');
+  if (!pin) throw bad(role === 'parent' ? 'Password di almeno 6 caratteri' : 'PIN da 4 a 8 cifre');
+  const count = db.prepare('SELECT COUNT(*) c FROM members').get().c;
+  const ge = b.google_email ? email(b.google_email) : null;
+  if (b.google_email && !ge) throw bad('Email Google non valida');
+  if (ge && db.prepare('SELECT 1 FROM members WHERE google_email = ?').get(ge)) throw bad('Questa email è già collegata a un altro profilo');
+  db.prepare(`INSERT INTO members(name, role, avatar, color, pin_hash, plays, google_email, alexa_device, google_device, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(name, role, str(b.avatar, 8) || '🐼', COLORS[count % COLORS.length], hashPin(pin), b.plays === false ? 0 : 1, ge,
+      str(b.alexa_device, 120), str(b.google_device, 120), Date.now());
+  res.json({ ok: true });
+});
+
+api.put('/members/:id', requireParent, (req, res) => {
+  const id = int(req.params.id, 1, 1e9);
+  const m = id && member(id);
+  if (!m) throw E.httpError(404, 'Membro non trovato');
+  const b = req.body || {};
+  const name = str(b.name, 30) || m.name;
+  const avatar = str(b.avatar, 8) || m.avatar;
+  const color = /^#[0-9a-f]{6}$/i.test(b.color || '') ? b.color : m.color;
+  const alexa = typeof b.alexa_device === 'string' ? b.alexa_device.trim().slice(0, 120) : m.alexa_device;
+  const gdev = typeof b.google_device === 'string' ? b.google_device.trim().slice(0, 120) : m.google_device;
+  const plays = typeof b.plays === 'boolean' ? (b.plays ? 1 : 0) : m.plays;
+  let ge = m.google_email;
+  if (typeof b.google_email === 'string') {
+    ge = b.google_email.trim() ? email(b.google_email) : null;
+    if (b.google_email.trim() && !ge) throw bad('Email Google non valida');
+    if (ge && db.prepare('SELECT 1 FROM members WHERE google_email = ? AND id != ?').get(ge, id)) throw bad('Questa email è già collegata a un altro profilo');
+  }
+  db.prepare('UPDATE members SET name = ?, avatar = ?, color = ?, alexa_device = ?, google_device = ?, plays = ?, google_email = ? WHERE id = ?')
+    .run(name, avatar, color, alexa || null, gdev || null, plays, ge, id);
+  if (b.pin) {
+    const pin = m.role === 'parent' ? parentPin(b.pin) : childPin(b.pin);
+    if (!pin) throw bad(m.role === 'parent' ? 'Password di almeno 6 caratteri' : 'PIN da 4 a 8 cifre');
+    db.prepare('UPDATE members SET pin_hash = ? WHERE id = ?').run(hashPin(pin), id);
+    // PIN cambiato: disconnette gli altri dispositivi di quel profilo.
+    if (id !== req.user.id) db.prepare('DELETE FROM sessions WHERE member_id = ?').run(id);
+  }
+  res.json({ ok: true });
+});
+
+api.delete('/members/:id', requireParent, (req, res) => {
+  const id = int(req.params.id, 1, 1e9);
+  const m = id && member(id);
+  if (!m) throw E.httpError(404, 'Membro non trovato');
+  if (id === req.user.id) throw bad('Non puoi eliminare il tuo profilo');
+  db.prepare('DELETE FROM members WHERE id = ?').run(id);
+  res.json({ ok: true });
+});
+
+// ---------- Impostazioni (genitori) ----------
+const SETTING_KEYS = Object.keys(DEFAULT_SETTINGS);
+
+api.get('/settings', requireParent, (_req, res) => {
+  const s = allSettings();
+  const out = {};
+  for (const k of SETTING_KEYS) out[k] = s[k];
+  out.alexa_token = s.alexa_token || process.env.ALEXA_TOKEN ? '••••••' : '';
+  out.ha_token = s.ha_token || process.env.HA_TOKEN ? '••••••' : '';
+  delete out.monster_sp;
+  res.json(out);
+});
+
+api.put('/settings', requireParent, (req, res) => {
+  const b = req.body || {};
+  for (const k of SETTING_KEYS) {
+    if (!(k in b)) continue;
+    let v = b[k];
+    if (k === 'monster_sp') continue;
+    if ((k === 'alexa_token' || k === 'ha_token') && (v === '••••••' || v === undefined)) continue;
+    if (k === 'google_provider' && !['none', 'homeassistant', 'cast', 'webhook'].includes(v)) throw bad('Provider Google non valido');
+    if (k === 'reminder_mode' && !['gentle', 'strict'].includes(v)) throw bad('Modalità non valida');
+    if (k === 'alexa_provider' && !['none', 'voicemonkey', 'homeassistant', 'webhook'].includes(v)) throw bad('Provider non valido');
+    if ((k === 'quiet_start' || k === 'quiet_end') && !hhmm(v)) throw bad('Orario di silenzio non valido');
+    if ((k === 'ha_url' || k === 'alexa_webhook_url' || k === 'google_webhook_url') && v) {
+      try { const u = new URL(v); if (!['http:', 'https:'].includes(u.protocol)) throw 0; } catch { throw bad('URL non valido'); }
+    }
+    if (typeof v === 'boolean') v = v ? '1' : '0';
+    setSetting(k, String(v ?? '').slice(0, 500));
+  }
+  res.json({ ok: true });
+});
+
+api.post('/settings/voice-test', requireParent, async (req, res) => {
+  const m = member(int(req.body?.member_id, 1, 1e9) || req.user.id);
+  if (!m) throw bad('Membro non trovato');
+  res.json(await speak(m, `Ciao ${m.name}! Questo è un test di My F-ADHD. Se mi senti, è tutto pronto.`, { force: true }));
+});
+
+// ---------- Andamento (genitori) ----------
+// Per ogni giorno: missioni in autonomia, missioni con aiuto, interventi di
+// persona, forza del mostro a fine giornata. Più le missioni "difficili".
+api.get('/stats', requireParent, (req, res) => {
+  const days = int(req.query.days ?? 14, 7, 90) ?? 14;
+  const today = dayKey();
+  const kids = db.prepare("SELECT id FROM members WHERE role = 'child'").all().map((k) => k.id);
+  const inKids = kids.length ? `(${kids.join(',')})` : '(-1)';
+  const series = [];
+  let lastSp = null;
+  for (let i = days - 1; i >= 0; i--) {
+    const d = addDays(today, -i);
+    const from = atTime(d, '00:00');
+    const to = from + 86_400_000;
+    const autonomy = db.prepare(`SELECT COUNT(*) c FROM runs r WHERE r.day = ? AND r.status = 'done' AND r.assignee_id IN ${inKids}
+                                 AND NOT EXISTS (SELECT 1 FROM interventions i WHERE i.run_id = r.id)`).get(d).c;
+    const helped = db.prepare(`SELECT COUNT(*) c FROM runs r WHERE r.day = ? AND r.status = 'done' AND r.assignee_id IN ${inKids}
+                               AND EXISTS (SELECT 1 FROM interventions i WHERE i.run_id = r.id)`).get(d).c;
+    const interventions = db.prepare(`SELECT COUNT(*) c FROM interventions WHERE created_at >= ? AND created_at < ?`).get(from, to).c;
+    const planned = db.prepare(`SELECT COUNT(*) c FROM runs WHERE day = ? AND assignee_id IN ${inKids} AND status != 'excused'`).get(d).c;
+    const row = db.prepare('SELECT sp_after FROM monster_log WHERE created_at < ? ORDER BY id DESC LIMIT 1').get(to);
+    lastSp = row ? row.sp_after : (lastSp ?? MONSTER.start);
+    series.push({ day: d, autonomy, helped, interventions, planned, sp: lastSp });
+  }
+  const hardest = db.prepare(`SELECT q.title, q.icon, COUNT(*) n FROM interventions i JOIN runs r ON r.id = i.run_id
+                              JOIN quests q ON q.id = r.quest_id WHERE i.created_at >= ?
+                              GROUP BY q.id ORDER BY n DESC LIMIT 3`).all(atTime(addDays(today, -(days - 1)), '00:00'));
+  res.json({ days, series, hardest, monster: E.monsterState() });
+});
+
+// ---------- Report settimanale (genitori) ----------
+api.get('/report', requireParent, (req, res) => {
+  const today = dayKey();
+  const from = addDays(today, -6);
+  const players = db.prepare("SELECT * FROM members WHERE role = 'child' OR plays = 1").all();
+  res.json({
+    from, to: today,
+    players: players.map((m) => ({
+      id: m.id, name: m.name, avatar: m.avatar,
+      days: E.dayStats(m.id, from, today),
+      helps: db.prepare(`SELECT COUNT(*) c FROM events WHERE member_id = ? AND type = 'help' AND created_at > ?`).get(m.id, Date.now() - 7 * 864e5).c,
+    })),
+  });
+});

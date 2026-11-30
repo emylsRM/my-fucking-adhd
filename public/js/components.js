@@ -1,0 +1,205 @@
+// Componenti condivisi tra area ragazzo e area genitori.
+import { html, fmtTime, ago } from './ui.js';
+import { monsterSvg } from './monster.js';
+import { STATUS_LABEL, MOODS } from '../../shared/game.js';
+import { sparkline } from './charts.js';
+import { IS_NATIVE, BUILD } from './config.js';
+import { PRAISE_CHIPS, fill } from '../../shared/messages.js';
+
+export function playerHeader(me, sub) {
+  const lv = me.level;
+  return html`<div class="card">
+    <div class="hero-head">
+      <div class="avatar" style="--c:${me.color}">${me.avatar}</div>
+      <div class="grow">
+        <div class="lvl">Livello ${lv.level} · ${lv.title}</div>
+        <h1>Ciao ${me.name}!</h1>
+        ${sub ? html`<div class="small muted">${sub}</div>` : ''}
+      </div>
+      <span class="chip gems" title="Gemme">💎 ${me.gems}</span>
+    </div>
+    <div class="xp-line"><span>${lv.xpInLevel} / ${lv.xpToNext} XP</span><span>🔥 ${me.streak} ${me.streak === 1 ? 'giorno' : 'giorni'}</span></div>
+    <div class="bar"><i style="--p:${lv.progress.toFixed(3)}"></i></div>
+  </div>`;
+}
+
+// Il mostro della famiglia: dimensione e livello dipendono dai suoi punti stress.
+export function monsterCard(m, { autonomyWeek = null, forParent = false } = {}) {
+  const trend = m.trend?.map((t) => t.sp) || [];
+  const delta = trend.length ? trend[trend.length - 1] - trend[0] : 0;
+  const trendTxt = delta < 0 ? `🔻 ${-delta} punti in meno in 7 giorni: sta rimpicciolendo!`
+    : delta > 0 ? `🔺 ${delta} punti in più in 7 giorni.` : 'Stabile negli ultimi 7 giorni.';
+  return html`<div class="card">
+    <div class="monster-card">
+      <div class="monster s${m.stage}">${{ __html: monsterSvg(m.stage, m.ratio) }}</div>
+      <div>
+        <div class="tiny muted" style="font-weight:800;letter-spacing:.06em;text-transform:uppercase">Mostro dello stress · Liv. ${m.level}</div>
+        <h2>${m.name}: ${m.label.toLowerCase()}</h2>
+        <div class="xp-line"><span>Forza</span><span>${m.sp}/${m.max}</span></div>
+        <div class="bar warm"><i style="--p:${m.ratio.toFixed(3)}"></i></div>
+        ${trend.length ? html`${{ __html: sparkline(trend) }}<div class="tiny muted">${trendTxt}</div>` : ''}
+      </div>
+    </div>
+    ${autonomyWeek !== null ? html`<div class="bubble small" style="margin-top:.7rem">💪 Questa settimana: <b>${autonomyWeek} ${autonomyWeek === 1 ? 'missione' : 'missioni'} in autonomia</b>.</div>` : ''}
+    <div class="tiny muted" style="margin-top:.6rem">${forParent
+      ? 'Cresce di 12 punti per ogni volta che dovete ricordargli qualcosa di persona; cala di 6 per ogni missione completata e di 10 se l\'ha fatta da solo. XP e gemme del ragazzo non vengono mai toccati.'
+      : 'È il mostro di tutta la famiglia: ogni missione completata lo rimpicciolisce, e se la fai da solo ancora di più. Cresce quando mamma o papà devono intervenire. Se arriva a zero si apre un forziere per tutti!'}</div>
+  </div>`;
+}
+
+export function pickCurrent(runs) {
+  return runs.find((r) => r.status === 'help')
+    || runs.find((r) => r.status === 'active')
+    || runs.find((r) => r.status === 'claimed')
+    || null;
+}
+
+function timerBlock(r) {
+  const elapsed = Math.max(0, (Date.now() - r.due_at) / 60000);
+  const p = Math.min(1, elapsed / r.duration_min);
+  const left = Math.max(0, Math.ceil(r.duration_min - elapsed));
+  return html`<div class="timer">
+    <div class="ring" style="--p:${p.toFixed(3)}"><span>${left > 0 ? `${left}'` : '✓'}</span></div>
+    <div class="small">${left > 0
+      ? html`Tempo stimato: <b>${r.duration_min} min</b> · ne restano circa ${left}`
+      : html`Il tempo stimato è passato: <b>nessun problema</b>, finisci con calma.`}
+      <div class="tiny muted">Iniziata alle ${fmtTime(r.due_at)}</div></div>
+  </div>`;
+}
+
+export function runNowCard(r, { canAct = true } = {}) {
+  const steps = r.steps.length
+    ? html`<ul class="steps">${r.steps.map((s, i) => {
+      const on = r.steps_done.includes(i);
+      return html`<li><button class="step ${on ? 'on' : ''}" data-act="step" data-id="${r.id}" data-i="${i}" data-on="${on ? 1 : 0}" ${canAct ? '' : 'disabled'}>
+        <span class="box">${on ? '✓' : ''}</span><span class="txt">${s}</span></button></li>`;
+    })}</ul>` : '';
+
+  if (r.status === 'claimed') {
+    return html`<div class="card quest-now claimed">
+      <div class="row"><div class="big-icon">${r.icon}</div><div class="grow">
+        <div class="label-now" style="color:var(--amber)">In verifica</div><h2>${r.title}</h2></div></div>
+      <div class="bubble warm">⏳ Fatto! Appena arriva la conferma ricevi <b>${r.xp} XP</b>. Intanto, respira: sei stato bravo.</div>
+    </div>`;
+  }
+  if (r.status === 'help') {
+    return html`<div class="card quest-now help">
+      <div class="row"><div class="big-icon">${r.icon}</div><div class="grow">
+        <div class="label-now" style="color:var(--sky)">Aiuto in arrivo</div><h2>${r.title}</h2></div></div>
+      <div class="bubble">🙋 Hai chiesto una mano: ottima mossa. I promemoria sono in pausa, qualcuno arriva presto.</div>
+      ${canAct ? html`<button class="btn go block big" data-act="claim" data-id="${r.id}">✅ Fatto lo stesso!</button>` : ''}
+    </div>`;
+  }
+  return html`<div class="card quest-now">
+    <div class="row"><div class="big-icon">${r.icon}</div><div class="grow">
+      <div class="label-now">Missione adesso · +${r.xp} XP</div><h2>${r.title}</h2></div></div>
+    ${r.note ? html`<div class="bubble warm">🧩 ${r.note}</div>` : ''}
+    ${timerBlock(r)}
+    ${steps}
+    ${canAct ? html`
+      <button class="btn go block big" data-act="claim" data-id="${r.id}">✅ Fatto!</button>
+      <div class="btn-row" style="margin-top:.6rem">
+        <button class="btn" data-act="snooze" data-id="${r.id}" ${r.snoozed ? 'disabled' : ''}>⏰ ${r.snoozed ? 'Rinvio usato' : 'Ancora 10 min'}</button>
+        <button class="btn" data-act="help" data-id="${r.id}">🙋 Mi serve una mano</button>
+      </div>` : ''}
+  </div>`;
+}
+
+export function nextUpCard(runs) {
+  const next = runs.find((r) => r.status === 'waiting');
+  const doneAll = runs.length && runs.every((r) => ['done', 'excused', 'missed'].includes(r.status));
+  if (next) {
+    return html`<div class="card"><div class="row">
+      <div style="font-size:2.2rem">${next.icon}</div>
+      <div class="grow"><div class="tiny muted" style="font-weight:800;text-transform:uppercase;letter-spacing:.06em">Prossima missione · ${next.time}</div>
+      <h2>${next.title}</h2><div class="small muted">Tempo libero fino ad allora. Goditelo! 😎</div></div></div></div>`;
+  }
+  if (doneAll) {
+    return html`<div class="card center"><div style="font-size:2.6rem">🏁</div><h2>Giornata completata!</h2>
+      <div class="small muted">Per oggi le missioni sono finite. Domani è un nuovo livello.</div></div>`;
+  }
+  return html`<div class="card center"><div style="font-size:2.4rem">🌤️</div><h2>Nessuna missione oggi</h2>
+    <div class="small muted">Giornata libera: ricarica le batterie.</div></div>`;
+}
+
+export function timeline(runs, { showWho = false, parentControls = false } = {}) {
+  if (!runs.length) return html`<div class="empty"><div class="e">🗓️</div>Nessuna missione per oggi.</div>`;
+  return html`<ul class="timeline">${runs.map((r) => html`<li class="tl ${r.status}">
+    <span class="time">${r.time}</span><span class="ic">${r.icon}</span>
+    <span class="grow t">${r.title}${showWho ? html`<span class="tiny muted"> · ${r.assignee.avatar} ${r.assignee.name}</span>` : ''}</span>
+    <span class="st ${r.status}">${r.status === 'done' ? `+${r.xp_awarded} XP` : STATUS_LABEL[r.status]}</span>
+    ${parentControls && ['active', 'help'].includes(r.status)
+      ? html`<button class="icon-btn" title="Gliel'ho ricordato io" aria-label="Gliel'ho ricordato io" data-act="intervene" data-id="${r.id}">🗣️</button>` : ''}
+    ${parentControls && !['done', 'excused', 'missed'].includes(r.status)
+      ? html`<button class="icon-btn" title="Giustifica per oggi" aria-label="Giustifica per oggi" data-act="excuse" data-id="${r.id}">💤</button>` : ''}
+  </li>`)}</ul>`;
+}
+
+export function validateCard(r) {
+  const chips = PRAISE_CHIPS.map((c) => fill(c, { title: r.title }));
+  const done = r.steps.length ? `${r.steps_done.length}/${r.steps.length} passi spuntati · ` : '';
+  return html`<div class="card" data-validate="${r.id}">
+    <div class="row">
+      <div class="avatar sm" style="--c:${r.assignee.color}">${r.assignee.avatar}</div>
+      <div class="grow"><h3>${r.icon} ${r.title}</h3>
+        <div class="tiny muted">${r.assignee.name} · ${done}dichiarata ${ago(r.claimed_at)}</div></div>
+      <span class="chip">+${r.xp} XP</span>
+    </div>
+    <div class="small muted" style="margin-top:.7rem">Aggiungi una lode specifica (arriva insieme agli XP):</div>
+    <div class="chips">${chips.map((c, i) => html`<button class="chip-btn ${i === 0 ? 'on' : ''}" data-act="praise-chip" data-text="${c}">${c}</button>`)}</div>
+    <input class="input" maxlength="200" data-praise value="${chips[0]}" aria-label="Lode">
+    <div class="btn-row" style="margin-top:.7rem">
+      <button class="btn go" data-act="validate" data-id="${r.id}">👍 Confermo</button>
+      <button class="btn" data-act="reject" data-id="${r.id}">🧩 Non ancora</button>
+    </div>
+  </div>`;
+}
+
+export function leaderboard(list, meId) {
+  const max = Math.max(1, ...list.map((p) => p.weekXp));
+  return html`<div class="card">${list.map((p, i) => html`<div class="lb">
+    <span class="pos">${['🥇', '🥈', '🥉'][i] || i + 1}</span>
+    <div class="avatar sm" style="--c:${p.color}">${p.avatar}</div>
+    <div class="grow"><div class="row"><b class="grow">${p.name}${p.id === meId ? ' (tu)' : ''}</b><span class="small muted">${p.weekXp} XP · 🔥${p.streak}</span></div>
+    <div class="bar thin" style="margin-top:.35rem"><i style="--p:${(p.weekXp / max).toFixed(3)}"></i></div></div>
+  </div>`)}</div>`;
+}
+
+export function badgesGrid(badges) {
+  return html`<div class="badges">${badges.map((b) => html`<div class="badge ${b.unlocked ? '' : 'off'}" title="${b.desc}">
+    <div class="b">${b.icon}</div><div class="n">${b.title}</div><div class="tiny muted">${b.desc}</div></div>`)}</div>`;
+}
+
+export function praiseCards(praises) {
+  if (!praises.length) return '';
+  return html`${praises.map((p) => html`<div class="bubble love row">
+    <span style="font-size:1.6rem">💌</span><div class="grow"><b>${p.from_avatar} ${p.from_name}</b><div>${p.text}</div></div></div>`)}
+    <button class="btn sm ghost" data-act="praises-seen">Letti 💙</button>`;
+}
+
+export function pushBanner(S) {
+  if (S.pushDismissed) return '';
+  if (IS_NATIVE) {
+    if (S.pushOk || !BUILD.fcm || !S.status?.fcm) return '';
+    return html`<div class="banner"><span style="font-size:1.6rem">🔔</span><div class="grow small">
+      Attiva le notifiche: così i promemoria suonano anche ad app chiusa.</div>
+      <button class="btn sm primary" data-act="push-enable">Attiva</button></div>`;
+  }
+  const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  if (supported && Notification.permission === 'granted' && S.pushOk) return '';
+  if (!supported && ios && !standalone) {
+    return html`<div class="banner"><span style="font-size:1.6rem">📲</span><div class="grow small">
+      Su iPhone: tocca <b>Condividi → Aggiungi alla schermata Home</b>, poi apri l'app da lì per ricevere i promemoria.</div>
+      <button class="icon-btn" data-act="push-dismiss" aria-label="Nascondi">✕</button></div>`;
+  }
+  if (!supported) return '';
+  return html`<div class="banner"><span style="font-size:1.6rem">🔔</span><div class="grow small">
+    Attiva le notifiche su questo dispositivo: così i promemoria arrivano anche ad app chiusa.</div>
+    <button class="btn sm primary" data-act="push-enable">Attiva</button></div>`;
+}
+
+export function moodEmoji(v) {
+  return MOODS.find((m) => m.v === v)?.e || '';
+}

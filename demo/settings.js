@@ -1,0 +1,20 @@
+// Impostazioni della famiglia demo (stessi campi di server/db.js).
+export const DEFAULT_DEMO_SETTINGS = {
+  family_name: 'Famiglia Demo',
+  reminder_mode: 'gentle',
+  quiet_start: '22:45',
+  quiet_end: '07:00',
+  auto_trust: '1',
+  alexa_provider: 'voicemonkey',
+  alexa_token: '••••••',
+  alexa_webhook_url: '',
+  google_provider: 'homeassistant',
+  google_tts_entity: 'tts.google_translate_it_it',
+  google_webhook_url: '',
+  ha_url: 'http://homeassistant.local:8123',
+  ha_token: '••••••',
+  alexa_chime: 'soundbank://soundlibrary/alarms/beeps_and_bloops/bell_02',
+  alexa_language: 'it-IT',
+  alexa_parent_on_claim: '0',
+  monster_name: 'Grumpo',
+};

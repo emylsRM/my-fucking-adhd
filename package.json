@@ -1,0 +1,32 @@
+{
+  "name": "my-fucking-adhd",
+  "version": "1.0.0",
+  "description": "My F*cking ADHD: routine a missioni per ragazzi con ADHD, con area genitori, app Android e promemoria su Alexa e Google",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "build:demo": "node tools/build-demo.mjs",
+    "test": "node tools/smoke-test.mjs",
+    "build:app": "npm ci --prefix app && npm run build --prefix app"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "castv2-client": "^1.2.0",
+    "express": "^5.3.0",
+    "google-auth-library": "^11.3.4",
+    "web-push": "^4.0.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  },
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "overrides": {
+    "protobufjs": "^7.6.6"
+  }
+}

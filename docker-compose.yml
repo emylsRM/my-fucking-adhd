@@ -1,0 +1,32 @@
+services:
+  mfadhd:
+    build: .
+    container_name: mfadhd
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - mfadhd_data:/data
+      # Account di servizio Firebase per le notifiche dell'app Android (facoltativo)
+      - ./secrets:/run/secrets:ro
+    ports:
+      - "8080:8080"   # togli questa riga se usi il profilo https (Caddy)
+
+  # Facoltativo: HTTPS automatico con il tuo dominio.
+  # Avvio: docker compose --profile https up -d
+  caddy:
+    image: caddy:2
+    profiles: ["https"]
+    restart: unless-stopped
+    environment:
+      - DQ_DOMAIN=${DQ_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [mfadhd]
+
+volumes:
+  mfadhd_data:
+  caddy_data:
