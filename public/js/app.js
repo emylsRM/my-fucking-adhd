@@ -700,7 +700,13 @@ async function registerNativePush(ask) {
 
 async function enablePush() {
   if (IS_NATIVE) {
-    if (!BUILD.fcm || !S.status?.fcm) { toast('Notifiche push non ancora configurate', 'Manca la configurazione Firebase nell\'app o sul server (vedi SETUP-ANDROID.md).', { error: true }); return; }
+    if (!BUILD.fcm || !S.status?.fcm) {
+      const why = !BUILD.fcm
+        ? 'Questa versione dell\'app non le contiene ancora: arrivano con la prossima, dopo la configurazione su Firebase (app Android).'
+        : 'Il server non ha ancora la chiave Firebase per inviarle (segreto FCM_SERVICE_ACCOUNT_JSON).';
+      toast('Notifiche non ancora attive', why, { error: true });
+      return;
+    }
     const ok = await registerNativePush(true);
     toast(ok ? 'Notifiche attive 🔔' : 'Notifiche non autorizzate', ok ? 'I promemoria arrivano anche ad app chiusa.' : 'Puoi attivarle dalle impostazioni di Android.', { error: !ok });
     render();

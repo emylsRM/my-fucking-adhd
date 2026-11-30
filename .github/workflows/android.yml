@@ -60,9 +60,19 @@ jobs:
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
+          F=app/android/app/google-services.json
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            echo "$GOOGLE_SERVICES_JSON" | base64 -d > app/android/app/google-services.json
-            echo "Firebase configurato: notifiche push attive"
+            # Va bene sia il contenuto del file così com'è sia la sua versione base64.
+            case "$GOOGLE_SERVICES_JSON" in
+              *project_info*) printf '%s' "$GOOGLE_SERVICES_JSON" > "$F" ;;
+              *) printf '%s' "$GOOGLE_SERVICES_JSON" | base64 -d > "$F" 2>/dev/null || true ;;
+            esac
+            if jq -e '.client[] | select(.client_info.android_client_info.package_name == "it.ubiquint.mfadhd")' "$F" >/dev/null 2>&1; then
+              echo "Firebase configurato: notifiche push attive"
+            else
+              rm -f "$F"
+              echo "::warning::GOOGLE_SERVICES_JSON non valido o senza l'app Android it.ubiquint.mfadhd: APK senza notifiche push"
+            fi
           else
             echo "::warning::Segreto GOOGLE_SERVICES_JSON assente: l'APK funziona ma senza notifiche push (vedi SETUP-ANDROID.md)"
           fi
