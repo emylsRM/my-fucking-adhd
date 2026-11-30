@@ -23,12 +23,12 @@ const icon = fs.readFileSync(path.join(ROOT, 'public', 'icons', 'icon.svg')).toS
 const html = `<!DOCTYPE html>
 <html lang="it"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0e0f24"><title>DayQuest – demo</title>
+<meta name="theme-color" content="#0e0f24"><title>My F*cking ADHD – demo</title>
 <link rel="icon" href="data:image/svg+xml;base64,${icon}">
 <style>${css}</style></head>
 <body><main id="app" aria-live="polite"></main><div id="toasts"></div>
 <script>${js}</script></body></html>
 `;
 fs.mkdirSync(path.join(ROOT, 'dist'), { recursive: true });
-fs.writeFileSync(path.join(ROOT, 'dist', 'dayquest-demo.html'), html);
-console.log(`dist/dayquest-demo.html (${Math.round(html.length / 1024)} KB)`);
+fs.writeFileSync(path.join(ROOT, 'dist', 'mfadhd-demo.html'), html);
+console.log(`dist/mfadhd-demo.html (${Math.round(html.length / 1024)} KB)`);

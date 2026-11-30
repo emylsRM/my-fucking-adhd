@@ -9,6 +9,16 @@ L'APK viene compilato da **GitHub Actions** a ogni push su `main` e pubblicato n
 | Notifiche push (FCM) | Segreto `GOOGLE_SERVICES_JSON` + file sul server | Promemoria solo con l'app aperta e su Alexa/Google |
 | Accesso con Google | `GOOGLE_CLIENT_ID` sul server + client OAuth | Si entra con il PIN |
 
+## 0. La via rapida
+
+Con `gh` autenticato sul tuo PC, dalla cartella del progetto:
+
+```bash
+tools/setup-github.sh ubiquint/my-fucking-adhd https://mfadhd.tuodominio.it
+```
+
+Lo script crea la chiave di firma in `~/.mfadhd/` (se non esiste), imposta segreti e variabile, stampa lo SHA-1 e avvia la build. Quando avrai `google-services.json` (passo 3), rilancialo aggiungendolo come terzo argomento.
+
 ## 1. Firma dell'APK
 
 I quattro segreti `MFA_KEYSTORE_BASE64`, `MFA_KEYSTORE_PASSWORD`, `MFA_KEY_ALIAS` e `MFA_KEY_PASSWORD` contengono la chiave che firma l'app. Conserva una copia del file `.jks` e delle password nel tuo password manager: se perdi la chiave, l'app installata non si potrà più aggiornare e andrà reinstallata.

@@ -131,7 +131,7 @@ Il nome del volume dipende dalla cartella del progetto: verificalo con `docker v
 ```bash
 npm run dev            # server con riavvio automatico
 npm test               # test del motore (21 controlli)
-npm run build:demo     # demo navigabile in un solo file: dist/dayquest-demo.html
+npm run build:demo     # demo navigabile in un solo file: dist/mfadhd-demo.html
 npm run build:app      # prepara app/www per Capacitor
 ```
 
