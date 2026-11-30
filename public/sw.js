@@ -1,9 +1,9 @@
 // Service worker: notifiche push, azioni rapide dalle notifiche, cache dell'interfaccia.
-const CACHE = 'mfadhd-v3';
+const CACHE = 'mfadhd-v4';
 const SHELL = [
   '/', '/css/app.css', '/manifest.webmanifest', '/icons/icon-192.png',
   '/js/app.js', '/js/api.js', '/js/config.js', '/js/charts.js', '/js/ui.js', '/js/components.js', '/js/child.js', '/js/parent.js', '/js/monster.js', '/js/guide.js',
-  '/shared/game.js', '/shared/messages.js',
+  '/shared/game.js', '/shared/messages.js', '/shared/themes.js', '/js/theme-boot.js',
 ];
 
 self.addEventListener('install', (e) => {

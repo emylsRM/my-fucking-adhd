@@ -83,6 +83,7 @@ export const api = {
   praisesSeen: () => post('/praises/seen'),
   mood: (mood) => post('/mood', { mood }),
   shareMood: (share) => put('/me/share-mood', { share }),
+  setTheme: (theme) => put('/me/theme', { theme }),
   breathe: () => post('/breathe'),
 
   inbox: (after) => get(`/inbox?after=${after}`),

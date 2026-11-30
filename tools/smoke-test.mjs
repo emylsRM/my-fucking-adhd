@@ -320,6 +320,17 @@ console.log('Accesso con Google (Firebase) e ingresso in famiglia');
   db.prepare("UPDATE google_handoffs SET expires_at = 1 WHERE kind = 'ticket'").run();
   assert.equal((await post('/join/status', { idToken: ticket })).status, 401);
   pass('app Android: chi non è in squadra riceve un biglietto per "Chi sei?", che scade');
+
+  const put = async (path, body, cookie) => {
+    const res = await realFetch(base + path, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-DQ': '1', Cookie: cookie }, body: JSON.stringify(body) });
+    return { status: res.status, body: await res.json() };
+  };
+  const stateOf = async (cookie) => (await realFetch(`${base}/state`, { headers: { Cookie: cookie, 'X-DQ': '1' } })).json();
+  assert.equal((await stateOf(papa.cookie)).theme, 'diario');
+  assert.equal((await put('/me/theme', { theme: 'arcano' }, papa.cookie)).status, 200);
+  assert.equal((await put('/me/theme', { theme: '<script>' }, papa.cookie)).status, 400);
+  assert.equal((await stateOf(papa.cookie)).theme, 'arcano');
+  pass('tema grafico salvato nel profilo di ognuno; temi sconosciuti rifiutati');
   server.close();
   globalThis.fetch = realFetch;
   delete process.env.FIREBASE_WEB_CONFIG;

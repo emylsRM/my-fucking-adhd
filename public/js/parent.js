@@ -2,7 +2,8 @@
 import { html, toast, openModal, closeModal, ago, daysLabel, DAYS_ORDER, DAYS_SHORT, AVATARS, QUEST_ICONS, REWARD_ICONS, $, $$ } from './ui.js';
 import { api, IS_DEMO } from './api.js';
 import { IS_NATIVE } from './config.js';
-import { pickCurrent, runNowCard, timeline, validateCard, monsterCard, pushBanner, moodEmoji, leaderboard, photoImg } from './components.js';
+import { pickCurrent, runNowCard, timeline, validateCard, monsterCard, pushBanner, moodEmoji, leaderboard, photoImg, themeButton } from './components.js';
+import { THEMES } from '../../shared/themes.js';
 import { waLink } from './share.js';
 import { ENCOURAGE_CHIPS, REJECT_CHIPS } from '../../shared/messages.js';
 import { GUIDE } from './guide.js';
@@ -31,6 +32,7 @@ function board(S) {
     <div class="topbar">
       <div class="avatar" style="--c:${d.me.color}">${d.me.avatar}</div>
       <div class="grow"><div class="small muted">${d.family}</div><h1>Ciao ${d.me.name}</h1></div>
+      ${themeButton()}
       <button class="btn sm primary" data-act="encourage">💌 Incoraggia</button>
     </div>
     ${pushBanner(S)}
@@ -191,7 +193,7 @@ function stats(S) {
 
     <div class="section-title"><h2>Autonomia e interventi, giorno per giorno</h2></div>
     <div class="card">
-      <div class="legend"><span><i style="background:#1C2B8F"></i>Missioni fatte senza interventi</span><span><i style="background:#FFE450"></i>Volte che avete dovuto ricordarglielo</span></div>
+      <div class="legend"><span><i style="background:var(--ink)"></i>Missioni fatte senza interventi</span><span><i style="background:var(--hl)"></i>Volte che avete dovuto ricordarglielo</span></div>
       <div class="fig" data-chart="columns" data-series="series" aria-label="Missioni in autonomia e interventi per giorno"></div>
       <details class="data"><summary>Vedi i dati in tabella</summary>
         <table class="data"><thead><tr><th>Giorno</th><th>Autonomia</th><th>Con aiuto</th><th>Interventi</th><th>Previste</th></tr></thead>
@@ -306,6 +308,7 @@ function family(S) {
 
     <div class="section-title"><h2>Questo dispositivo</h2></div>
     <div class="card stack">
+      <button class="btn block" data-act="theme">🎨 Il tuo tema: ${(THEMES.find((t) => t.id === d.theme) || THEMES[0]).name}</button>
       <button class="btn block" data-act="push-enable">🔔 Attiva / verifica notifiche</button>
       <button class="btn block ghost" data-act="logout">🔁 Cambia profilo</button>
       ${IS_NATIVE ? html`<button class="btn block ghost" data-act="update-check">Controlla aggiornamenti${S.appVersion ? ` · hai la ${S.appVersion}` : ''}</button>` : ''}

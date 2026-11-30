@@ -11,6 +11,7 @@ import { notify, speak, alexaUsage, vapidPublicKey } from './notify.js';
 import { verifyGoogleIdToken, googleWebClientId, fcmEnabled, verifyFirebaseIdToken, firebaseWebConfig } from './google.js';
 import { dayKey, weekKey, weekDays, addDays, atTime } from './time.js';
 import { levelInfo, computeStreak, computeBadges, MONSTER } from '../shared/game.js';
+import { validTheme, THEME_IDS } from '../shared/themes.js';
 import { seedFamily, insertQuest, QUEST_TEMPLATES } from './seed.js';
 import { savePhoto, photoData } from './photos.js';
 
@@ -393,6 +394,7 @@ api.get('/state', requireAuth, (req, res) => {
   const state = {
     today,
     me: { ...publicMember(me, true), ...playerStats(me) },
+    theme: validTheme(me.theme),
     family: s.family_name,
     reminderMode: s.reminder_mode,
     vapidPublicKey: vapidPublicKey(),
@@ -682,6 +684,14 @@ api.post('/mood', requireAuth, (req, res) => {
 api.put('/me/share-mood', requireAuth, (req, res) => {
   db.prepare('UPDATE members SET share_mood = ? WHERE id = ?').run(req.body?.share ? 1 : 0, req.user.id);
   res.json({ ok: true });
+});
+
+// Tema grafico: ognuno sceglie il suo.
+api.put('/me/theme', requireAuth, (req, res) => {
+  const t = String(req.body?.theme || '');
+  if (!THEME_IDS.includes(t)) throw bad('Tema non valido');
+  db.prepare('UPDATE members SET theme = ? WHERE id = ?').run(t, req.user.id);
+  res.json({ ok: true, theme: t });
 });
 
 api.post('/breathe', requireAuth, (req, res) => {

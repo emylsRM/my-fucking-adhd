@@ -3,10 +3,11 @@
 // contorno a penna. Si distinguono per luminosità, non solo per tinta.
 import { esc } from './ui.js';
 
-export const C_AUTONOMY = '#1C2B8F';
-export const C_INTERVENTION = '#FFE450';
-export const C_MONSTER = '#1C2B8F';
-const INK = '#1C2B8F';
+// Colori del tema attivo (variabili CSS): funzionano anche negli attributi SVG.
+export const C_AUTONOMY = 'var(--ink)';
+export const C_INTERVENTION = 'var(--hl)';
+export const C_MONSTER = 'var(--ink)';
+const INK = 'var(--ink)';
 
 const DOW = ['dom', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab'];
 const dayLabel = (d) => { const x = new Date(`${d}T12:00:00`); return `${DOW[x.getDay()]} ${x.getDate()}`; };

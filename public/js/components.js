@@ -7,6 +7,10 @@ import { IS_NATIVE, BUILD } from './config.js';
 import { waLink } from './share.js';
 import { PRAISE_CHIPS, fill } from '../../shared/messages.js';
 
+// Tavolozza (disegno originale): apre la scelta del tema.
+export const PALETTE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.7-.8 1.7-1.6 0-.5-.2-.9-.5-1.2-.3-.4-.5-.8-.5-1.3 0-.9.8-1.7 1.7-1.7H16a5 5 0 0 0 5-5c0-4-4-7.2-9-7.2Z"/><circle cx="7.5" cy="11" r="1.1"/><circle cx="10.5" cy="7.4" r="1.1"/><circle cx="15" cy="7.4" r="1.1"/></svg>';
+export const themeButton = () => html`<button class="icon-btn theme-btn" data-act="theme" aria-label="Cambia tema" title="Cambia tema">${{ __html: PALETTE_ICON }}</button>`;
+
 export function playerHeader(me, sub) {
   const lv = me.level;
   return html`<div class="card">
@@ -18,6 +22,7 @@ export function playerHeader(me, sub) {
         ${sub ? html`<div class="small muted">${sub}</div>` : ''}
       </div>
       <span class="chip gems" title="Gemme">💎 ${me.gems}</span>
+      ${themeButton()}
     </div>
     <div class="xp-line"><span>${lv.xpInLevel} / ${lv.xpToNext} XP</span><span>🔥 ${me.streak} ${me.streak === 1 ? 'giorno' : 'giorni'}</span></div>
     <div class="bar"><i style="--p:${lv.progress.toFixed(3)}"></i></div>
@@ -62,21 +67,21 @@ export function dialSvg(f, label, sub = 'min') {
   const c = 100;
   const r = 84;
   let disc = '';
-  if (f >= 0.999) disc = `<circle class="disc" cx="${c}" cy="${c}" r="${r}" fill="#FFE450"/>`;
+  if (f >= 0.999) disc = `<circle class="disc" cx="${c}" cy="${c}" r="${r}" fill="var(--hl)"/>`;
   else if (f > 0.002) {
     const a = 2 * Math.PI * f;
     const x = (c - r * Math.sin(a)).toFixed(2);
     const y = (c - r * Math.cos(a)).toFixed(2);
-    disc = `<path class="disc" d="M${c} ${c} L${c} ${c - r} A${r} ${r} 0 ${f > 0.5 ? 1 : 0} 0 ${x} ${y} Z" fill="#FFE450"/>`;
+    disc = `<path class="disc" d="M${c} ${c} L${c} ${c - r} A${r} ${r} 0 ${f > 0.5 ? 1 : 0} 0 ${x} ${y} Z" fill="var(--hl)"/>`;
   }
   const ticks = Array.from({ length: 12 }, (_, i) => `<line x1="100" y1="${i % 3 ? 11 : 6}" x2="100" y2="19" transform="rotate(${i * 30} 100 100)"/>`).join('');
   return `<svg class="dial" viewBox="0 0 200 200" aria-hidden="true">
-    <circle cx="100" cy="100" r="96" fill="#FFFFFF" stroke="#1C2B8F" stroke-width="3"/>
+    <circle cx="100" cy="100" r="96" fill="var(--sheet)" stroke="var(--ink)" stroke-width="3"/>
     ${disc}
-    <g stroke="#1C2B8F" stroke-width="3" stroke-linecap="round">${ticks}</g>
-    <circle cx="100" cy="100" r="38" fill="#F5F8FC" stroke="#1C2B8F" stroke-width="3"/>
-    <text x="100" y="${sub ? 106 : 112}" text-anchor="middle" fill="#1C2B8F" font-family="Atkinson Hyperlegible Next, system-ui, sans-serif" font-weight="800" font-size="30">${label}</text>
-    ${sub ? `<text x="100" y="124" text-anchor="middle" fill="#5C6478" font-family="Atkinson Hyperlegible Next, system-ui, sans-serif" font-weight="700" font-size="13">${sub}</text>` : ''}
+    <g stroke="var(--ink)" stroke-width="3" stroke-linecap="round">${ticks}</g>
+    <circle cx="100" cy="100" r="38" fill="var(--paper)" stroke="var(--ink)" stroke-width="3"/>
+    <text x="100" y="${sub ? 106 : 112}" text-anchor="middle" fill="var(--ink)" font-family="var(--font)" font-weight="800" font-size="30">${label}</text>
+    ${sub ? `<text x="100" y="124" text-anchor="middle" fill="var(--pencil)" font-family="var(--font)" font-weight="700" font-size="13">${sub}</text>` : ''}
   </svg>`;
 }
 

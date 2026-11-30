@@ -3,8 +3,9 @@
 // Stadio 0 = minuscolo e timoroso … stadio 4 = enorme e mostruoso.
 
 // Disegnato a penna sul diario: carta bianca da piccolo, evidenziatore quando è grosso.
-const COLORS = ['#FFFFFF', '#FFFFFF', '#FFF6BF', '#FFE450', '#FFD52E'];
-const INK = ['#1C2B8F', '#1C2B8F', '#1C2B8F', '#1C2B8F', '#1C2B8F'];
+// I colori vengono dal tema: foglio quando è piccolo, accento quando è grosso.
+const COLORS = ['var(--sheet)', 'var(--sheet)', 'var(--hl-soft)', 'var(--hl)', 'var(--hl-strong)'];
+const INK = ['var(--ink)', 'var(--ink)', 'var(--ink)', 'var(--ink)', 'var(--ink)'];
 const LINE = [2.5, 2.5, 3, 3.5, 4];
 
 export function monsterSvg(stage = 2, ratio = 0.3) {
@@ -42,13 +43,13 @@ export function monsterSvg(stage = 2, ratio = 0.3) {
   ][stage];
   const extra = [
     // goccia di sudore: è un po' spaventato
-    '<path class="drop" d="M90 44 q5 8 0 11 q-5 -3 0 -11z" fill="#fff" stroke="#1C2B8F" stroke-width="2"/>',
-    '<path class="drop" d="M88 46 q4 7 0 9 q-4 -2 0 -9z" fill="#fff" stroke="#1C2B8F" stroke-width="2"/>',
+    '<path class="drop" d="M90 44 q5 8 0 11 q-5 -3 0 -11z" fill="#fff" stroke="var(--ink)" stroke-width="2"/>',
+    '<path class="drop" d="M88 46 q4 7 0 9 q-4 -2 0 -9z" fill="#fff" stroke="var(--ink)" stroke-width="2"/>',
     '',
-    '<path class="cloud" d="M10 42 q-6 -6 0 -12 q6 -6 0 -12" stroke="#1C2B8F" stroke-width="2.5" fill="none" stroke-linecap="round"/>',
-    `<g class="cloud"><path d="M74 6 a10 10 0 0 1 19 -4 a9 9 0 0 1 16 7 a8 8 0 0 1 -2 15 h-29 a9 9 0 0 1 -4 -18z" fill="#fff" stroke="#1C2B8F" stroke-width="2.5"/>
-       <path d="M92 24 l-6 10 h7 l-5 11" stroke="#1C2B8F" stroke-width="3" fill="#FFE450" stroke-linejoin="round"/></g>
-     <path class="cloud" d="M8 44 q-7 -7 0 -14 q7 -7 0 -14" stroke="#1C2B8F" stroke-width="2.5" fill="none" stroke-linecap="round"/>`,
+    '<path class="cloud" d="M10 42 q-6 -6 0 -12 q6 -6 0 -12" stroke="var(--ink)" stroke-width="2.5" fill="none" stroke-linecap="round"/>',
+    `<g class="cloud"><path d="M74 6 a10 10 0 0 1 19 -4 a9 9 0 0 1 16 7 a8 8 0 0 1 -2 15 h-29 a9 9 0 0 1 -4 -18z" fill="#fff" stroke="var(--ink)" stroke-width="2.5"/>
+       <path d="M92 24 l-6 10 h7 l-5 11" stroke="var(--ink)" stroke-width="3" fill="var(--hl)" stroke-linejoin="round"/></g>
+     <path class="cloud" d="M8 44 q-7 -7 0 -14 q7 -7 0 -14" stroke="var(--ink)" stroke-width="2.5" fill="none" stroke-linecap="round"/>`,
   ][stage];
   return `<svg viewBox="0 0 120 120" aria-hidden="true">
     <g transform="translate(60 112) scale(${scale}) translate(-60 -112)"><g class="body ${stage === 0 ? 'tremble' : ''}">

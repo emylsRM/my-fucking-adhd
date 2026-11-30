@@ -104,13 +104,13 @@ export const sound = {
 export function confetti(n = 60) {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   // Pezzetti di carta: evidenziatore, inchiostro e foglio bianco.
-  const colors = ['#FFE450', '#1C2B8F', '#FFE450', '#FFFFFF'];
+  const colors = ['var(--hl)', 'var(--ink)', 'var(--hl)', 'var(--sheet)'];
   for (let i = 0; i < n; i++) {
     const c = document.createElement('i');
     c.className = 'confetti';
     c.style.left = `${Math.random() * 100}vw`;
     c.style.background = colors[i % colors.length];
-    if (colors[i % colors.length] !== '#1C2B8F') c.style.outline = '1.5px solid #1C2B8F';
+    if (colors[i % colors.length] !== 'var(--ink)') c.style.outline = '1.5px solid var(--ink)';
     c.style.animationDuration = `${1.8 + Math.random() * 1.6}s`;
     c.style.animationDelay = `${Math.random() * 0.4}s`;
     document.body.append(c);

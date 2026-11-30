@@ -262,6 +262,7 @@ addColumn('runs', 'photo_at', 'INTEGER');
 addColumn('members', 'google_device', 'TEXT');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS members_google_email ON members(google_email) WHERE google_email IS NOT NULL');
 addColumn('members', 'firebase_uid', 'TEXT');
+addColumn('members', 'theme', "TEXT NOT NULL DEFAULT 'diario'");
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS members_firebase_uid ON members(firebase_uid) WHERE firebase_uid IS NOT NULL');
 }
 

@@ -6,6 +6,7 @@ import { pickPhoto, shareWithPhoto, photoDataUrl, hydratePhotos, waLink } from '
 import { html, $, $$, toast, closeModal, modalOpen, celebrate, sound, AVATARS, openModal } from './ui.js';
 import { renderChild, childActions, CHILD_TABS } from './child.js';
 import { dialSvg } from './components.js';
+import { THEMES, validTheme } from '../../shared/themes.js';
 import { renderParent, parentActions, PARENT_TABS } from './parent.js';
 
 // Lo storage del browser può mancare (iframe, modalità privata): mai bloccare l'app.
@@ -394,11 +395,52 @@ async function doLogin(pin) {
   await enterApp();
 }
 
+// ---------- Tema grafico ----------
+// Il tema sta nel profilo (uguale su tutti i dispositivi); il dispositivo ricorda l'ultimo
+// usato per mostrarlo già nella schermata d'accesso.
+function applyTheme(id) {
+  const t = validTheme(id);
+  document.documentElement.dataset.theme = t;
+  store.set('localStorage', 'mfa_theme', t);
+  requestAnimationFrame(() => {
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = getComputedStyle(document.documentElement).getPropertyValue('--paper').trim() || '#F5F8FC';
+  });
+}
+applyTheme(store.get('localStorage', 'mfa_theme'));
+
+function themePicker() {
+  const cur = validTheme(S.data?.theme || document.documentElement.dataset.theme);
+  openModal('Il tuo tema', html`<p class="small muted" style="margin-top:0">Lo vedi solo tu, su tutti i tuoi dispositivi. Puoi cambiarlo quando vuoi.</p>
+    <div class="themes">${THEMES.map((t) => html`<button type="button" class="theme-tile ${t.id === cur ? 'on' : ''}" data-theme="${t.id}" data-act="theme-pick" data-id="${t.id}" aria-pressed="${t.id === cur}">
+      <span class="tt-name">${t.name}</span><span class="tt-note">${t.note}</span><span class="tt-btn">Fatto!</span></button>`)}</div>`);
+}
+on('theme', () => themePicker());
+on('theme-pick', async (ds) => {
+  const prev = S.data?.theme;
+  applyTheme(ds.id);
+  if (S.data) S.data.theme = ds.id;
+  render();
+  document.querySelectorAll('.theme-tile').forEach((t) => {
+    t.classList.toggle('on', t.dataset.id === ds.id);
+    t.setAttribute('aria-pressed', String(t.dataset.id === ds.id));
+  });
+  try {
+    await api.setTheme(ds.id);
+  } catch (err) {
+    applyTheme(prev);
+    if (S.data) S.data.theme = prev;
+    render();
+    throw err;
+  }
+});
+
 async function enterApp() {
   S.data = await api.state();
   S.lastInbox = S.data.inboxSeen ?? S.data.inboxLast;
   S.screen = 'main';
   S.tab = S.data.me.role === 'parent' ? 'board' : 'home';
+  applyTheme(S.data.theme);
   render();
   window.scrollTo(0, 0); // si entra dall'alto, anche se la schermata d'accesso era scorsa
   rebindPush();
@@ -646,6 +688,7 @@ async function refresh({ quiet = false } = {}) {
     return;
   }
   S.data = data;
+  if (data.theme && data.theme !== document.documentElement.dataset.theme) applyTheme(data.theme);
   await checkInbox();
   if (S.tab === 'stats' && S.data.me.role === 'parent') { try { S.stats = await api.stats(14); } catch { /* */ } }
   const editing = modalOpen() || S.breathing || (quiet && document.activeElement && root.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));

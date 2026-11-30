@@ -153,6 +153,7 @@ function state() {
   const st = {
     today: todayKey(),
     me: { ...pub(m, true), ...stats(m) },
+    theme: m.theme || 'diario',
     family: D.settings.family_name,
     reminderMode: D.settings.reminder_mode,
     vapidPublicKey: '',
@@ -355,6 +356,7 @@ export const api = {
   praisesSeen: () => ok(() => { D.praises.filter((p) => p.to_id === D.cur).forEach((p) => { p.seen = 1; }); }),
   mood: (v) => ok(() => { const m = me(); D.moods.push({ member_id: m.id, mood: v, shared: m.share_mood, created_at: Date.now() }); return { ok: true, shared: !!m.share_mood }; }),
   shareMood: (s) => ok(() => { me().share_mood = s ? 1 : 0; }),
+  setTheme: (t) => ok(() => { me().theme = t; return { ok: true, theme: t }; }),
   breathe: () => ok(() => { D.counts.breathe[D.cur] = (D.counts.breathe[D.cur] || 0) + 1; }),
 
   inbox: (after) => ok(() => ({ items: D.inbox.filter((n) => n.member_id === D.cur && n.id > Number(after)) })),
