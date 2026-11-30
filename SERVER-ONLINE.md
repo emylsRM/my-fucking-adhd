@@ -46,7 +46,16 @@ Il repository è pubblico, ma i log di GitHub non mostrano né i segreti né l'i
 - 5 GB di dati;
 - 10 ms di CPU per richiesta: l'app ne usa pochi millisecondi. Se un giorno nei log comparissero errori di "limite superato", il piano Workers Paid (5 $/mese) lo porta a 30 secondi.
 
-**Notifiche push e accesso con Google** (vedi `SETUP-ANDROID.md`): aggiungi il segreto `FCM_SERVICE_ACCOUNT_JSON` (tutto il contenuto del file JSON dell'account di servizio Firebase) e la variabile `GOOGLE_WEB_CLIENT_ID` (scheda *Variables*), poi rilancia il workflow.
+**Accesso con Google (Firebase Authentication)** — dopo il primo avvio tutti entrano con Google; al primo accesso ognuno sceglie se è genitore, figlio/a o fratello/sorella (Guardiano) e un genitore lo accoglie dalla Plancia.
+1. Su **console.firebase.google.com** usa un progetto dedicato all'app (es. `my-fucking-adhd`, lo stesso servirà per le notifiche). Meglio non riusare quello di altre app: utenti e dati restano separati.
+2. **Authentication → Metodo di accesso → Google → Attiva**.
+3. **Authentication → Impostazioni → Domini autorizzati → Aggiungi** `mfadhd.TUO-SOTTODOMINIO.workers.dev`.
+4. **Impostazioni progetto → Le tue app → Aggiungi app → Web**: copia i valori di `firebaseConfig` e su GitHub crea la **variabile** (scheda *Variables*, non *Secrets*: sono valori pubblici) `FIREBASE_WEB_CONFIG` con questo formato:
+   `{"apiKey":"...","authDomain":"...","projectId":"...","appId":"..."}`
+5. Per l'app Android: **Aggiungi app → Android** con pacchetto `it.ubiquint.mfadhd` e lo SHA-1 che trovi nel riepilogo della build APK; scarica `google-services.json` e mettilo nel segreto `GOOGLE_SERVICES_JSON` (vedi `SETUP-ANDROID.md`).
+6. Rilancia **"Server su Cloudflare"** e **"APK Android"**.
+
+**Notifiche push** (vedi `SETUP-ANDROID.md`): aggiungi il segreto `FCM_SERVICE_ACCOUNT_JSON` (tutto il contenuto del file JSON dell'account di servizio Firebase), poi rilancia il workflow.
 
 **Provarlo in locale** (facoltativo): `npm run dev:worker -- --var SETUP_TOKEN:prova-locale-123` avvia lo stesso server con il runtime di Cloudflare su `http://localhost:8788`. Con il server così avviato, `npm run test:worker` esegue la prova completa.
 

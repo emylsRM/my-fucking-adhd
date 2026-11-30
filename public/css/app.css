@@ -347,3 +347,21 @@ img.thumb { display: block; width: 100%; max-height: 240px; object-fit: cover; b
 img.thumb.gone { display: none; }
 .card.summon { border: 1px solid rgba(255, 184, 77, .45); box-shadow: 0 0 0 1px rgba(255, 184, 77, .15), 0 10px 40px rgba(255, 184, 77, .12); }
 a.btn { text-decoration: none; }
+
+/* Primo accesso con Google: "Chi sei?" */
+.roles { display: grid; gap: .7rem; }
+.role-card { appearance: none; text-align: left; display: flex; gap: .9rem; align-items: center; padding: 1rem 1.1rem; border-radius: var(--radius); background: var(--card); border: 2px solid var(--line); cursor: pointer; transition: transform .15s, border-color .15s; }
+.role-card b { display: block; font-size: 1.05rem; margin-bottom: .15rem; }
+.role-card .small { display: block; }
+.role-card.on { border-color: var(--violet); background: linear-gradient(135deg, rgba(139, 123, 255, .22), rgba(47, 211, 181, .12)); }
+.role-card:active { transform: scale(.98); }
+.role-ic { font-size: 2.2rem; flex: none; width: 3rem; text-align: center; }
+.gphoto { width: 72px; height: 72px; border-radius: 50%; margin: 0 auto .6rem; display: block; border: 3px solid var(--violet); }
+.big-emoji { font-size: 3.4rem; }
+.big-emoji.wait { animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { transform: scale(1.12); } }
+.pin-fallback { border-top: 1px solid var(--line); padding-top: .8rem; }
+.pin-fallback summary { cursor: pointer; color: var(--muted); font-weight: 700; text-align: center; list-style: none; margin-bottom: .8rem; }
+.pin-fallback summary::-webkit-details-marker { display: none; }
+.card.warn { border: 1px solid rgba(255, 184, 77, .5); background: rgba(255, 184, 77, .1); }
+@media (prefers-reduced-motion: reduce) { .big-emoji.wait { animation: none; } }

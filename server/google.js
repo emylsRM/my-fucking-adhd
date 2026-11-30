@@ -32,6 +32,46 @@ export async function verifyGoogleIdToken(idToken) {
   return { email: payload.email.toLowerCase(), name: payload.name || '' };
 }
 
+// ---------- Accesso con Google tramite Firebase Authentication ----------
+// FIREBASE_WEB_CONFIG = la configurazione "app web" del progetto Firebase (JSON con
+// apiKey, authDomain, projectId, appId): sono valori pubblici, servono al browser.
+export function firebaseWebConfig() {
+  try {
+    const c = JSON.parse(process.env.FIREBASE_WEB_CONFIG || 'null');
+    if (c?.apiKey && c?.projectId) {
+      return { apiKey: c.apiKey, authDomain: c.authDomain || `${c.projectId}.firebaseapp.com`, projectId: c.projectId, appId: c.appId || '' };
+    }
+  } catch { /* configurazione non valida: accesso Firebase disattivato */ }
+  return null;
+}
+const firebaseProjectId = () => process.env.FIREBASE_PROJECT_ID || firebaseWebConfig()?.projectId || '';
+export const firebaseEnabled = () => !!firebaseProjectId();
+
+let firebaseKeys = null;
+// Verifica l'ID token Firebase (firma, progetto, scadenza) e accetta solo l'accesso Google.
+export async function verifyFirebaseIdToken(idToken) {
+  const project = firebaseProjectId();
+  if (!project) throw Object.assign(new Error('Accesso con Google non configurato sul server'), { status: 501 });
+  let payload;
+  try {
+    firebaseKeys ||= createRemoteJWKSet(new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'));
+    ({ payload } = await jwtVerify(String(idToken), firebaseKeys, {
+      issuer: `https://securetoken.google.com/${project}`,
+      audience: project,
+      algorithms: ['RS256'],
+    }));
+  } catch {
+    throw Object.assign(new Error('Accesso Google non valido, riprova'), { status: 401 });
+  }
+  if (!payload.sub || payload.firebase?.sign_in_provider !== 'google.com') {
+    throw Object.assign(new Error('Usa l\'accesso con Google'), { status: 401 });
+  }
+  if (!payload.email || payload.email_verified !== true) {
+    throw Object.assign(new Error('L\'email dell\'account Google non è verificata'), { status: 401 });
+  }
+  return { uid: String(payload.sub), email: String(payload.email).toLowerCase(), name: String(payload.name || ''), picture: String(payload.picture || '') };
+}
+
 // ---------- Firebase Cloud Messaging (HTTP v1) ----------
 // Account di servizio Firebase: FCM_SERVICE_ACCOUNT_JSON (contenuto del file, comodo
 // sui servizi cloud) oppure FCM_SERVICE_ACCOUNT_FILE (percorso del file).

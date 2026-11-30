@@ -195,6 +195,21 @@ CREATE TABLE IF NOT EXISTS fcm_tokens (
   created_at INTEGER NOT NULL
 );
 
+-- Richieste di ingresso in famiglia (primo accesso con Google): le approva un genitore.
+CREATE TABLE IF NOT EXISTS join_requests (
+  id          INTEGER PRIMARY KEY,
+  uid         TEXT NOT NULL UNIQUE,              -- utente Firebase
+  email       TEXT NOT NULL,
+  name        TEXT NOT NULL,
+  avatar      TEXT NOT NULL DEFAULT '🦊',
+  role        TEXT NOT NULL CHECK (role IN ('parent','child','helper')),
+  status      TEXT NOT NULL DEFAULT 'pending',   -- pending | approved | declined
+  member_id   INTEGER REFERENCES members(id) ON DELETE SET NULL,
+  created_at  INTEGER NOT NULL,
+  decided_at  INTEGER,
+  decided_by  INTEGER
+);
+
 -- Foto delle missioni (ricodificate dal telefono, cancellate dopo photo_days giorni).
 CREATE TABLE IF NOT EXISTS photos (
   name       TEXT PRIMARY KEY,
@@ -233,6 +248,8 @@ addColumn('runs', 'photo', 'TEXT');
 addColumn('runs', 'photo_at', 'INTEGER');
 addColumn('members', 'google_device', 'TEXT');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS members_google_email ON members(google_email) WHERE google_email IS NOT NULL');
+addColumn('members', 'firebase_uid', 'TEXT');
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS members_firebase_uid ON members(firebase_uid) WHERE firebase_uid IS NOT NULL');
 }
 
 // ---------- Impostazioni ----------

@@ -2,7 +2,7 @@
 // file JSON per `wrangler secret bulk`. Non stampa mai i valori.
 import fs from 'node:fs';
 
-const KEYS = ['SETUP_TOKEN', 'VAPID_SUBJECT', 'GOOGLE_CLIENT_ID', 'FCM_SERVICE_ACCOUNT_JSON', 'ALEXA_TOKEN'];
+const KEYS = ['SETUP_TOKEN', 'VAPID_SUBJECT', 'GOOGLE_CLIENT_ID', 'FIREBASE_WEB_CONFIG', 'FCM_SERVICE_ACCOUNT_JSON', 'ALEXA_TOKEN'];
 const out = {};
 for (const k of KEYS) if (process.env[k] && process.env[k].trim()) out[k] = process.env[k].trim();
 const file = process.argv[2];

@@ -9,7 +9,8 @@ const APP = path.join(ROOT, 'app');
 const WWW = path.join(APP, 'www');
 
 fs.rmSync(WWW, { recursive: true, force: true });
-fs.cpSync(path.join(ROOT, 'public'), WWW, { recursive: true, filter: (src) => !src.endsWith('sw.js') });
+// Nell'app l'accesso Google è nativo: il modulo Firebase per browser non serve.
+fs.cpSync(path.join(ROOT, 'public'), WWW, { recursive: true, filter: (src) => !src.endsWith('sw.js') && !src.includes(`${path.sep}vendor`) });
 fs.cpSync(path.join(ROOT, 'shared'), path.join(WWW, 'shared'), { recursive: true });
 
 const serverUrl = (process.env.MFA_SERVER_URL || '').trim().replace(/\/+$/, '');

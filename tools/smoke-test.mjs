@@ -223,6 +223,74 @@ console.log('Fuso orario e primo avvio');
   pass('codice di primo avvio da 64 bit, stabile tra un riavvio e l\'altro');
 }
 
+console.log('Accesso con Google (Firebase) e ingresso in famiglia');
+{
+  const crypto = await import('node:crypto');
+  const { SignJWT, exportJWK } = await import('jose');
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const jwk = { ...(await exportJWK(publicKey)), kid: 'test', alg: 'RS256', use: 'sig' };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (url, opts) => (String(url).includes('securetoken@system.gserviceaccount.com')
+    ? Promise.resolve(new Response(JSON.stringify({ keys: [jwk] }), { headers: { 'content-type': 'application/json' } }))
+    : realFetch(url, opts));
+  process.env.FIREBASE_WEB_CONFIG = JSON.stringify({ apiKey: 'k', projectId: 'mfa-test', appId: 'a' });
+  const token = (uid, email, { project = 'mfa-test', provider = 'google.com' } = {}) => new SignJWT({ email, email_verified: true, name: 'Test', firebase: { sign_in_provider: provider } })
+    .setProtectedHeader({ alg: 'RS256', kid: 'test' }).setIssuer(`https://securetoken.google.com/${project}`).setAudience(project)
+    .setSubject(uid).setIssuedAt().setExpirationTime('1h').sign(privateKey);
+  const { createApp } = await import('../server/app.js');
+  const server = createApp().listen(0);
+  const base = `http://127.0.0.1:${server.address().port}/api`;
+  const post = async (path, body, cookie) => {
+    const r = await realFetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-DQ': '1', ...(cookie ? { Cookie: cookie } : {}) }, body: JSON.stringify(body) });
+    return { status: r.status, body: await r.json(), cookie: r.headers.get('set-cookie')?.split(';')[0] };
+  };
+  const st = await (await realFetch(`${base}/status`)).json();
+  assert.equal(st.firebase.projectId, 'mfa-test');
+  const sara = await token('uid-sara', 'sara@example.com');
+  let r = await post('/auth/firebase', { idToken: sara });
+  assert.equal(r.body.needsJoin, true);
+  assert.ok(r.body.profiles.some((m) => m.id === kid));
+  r = await post('/join/request', { idToken: sara, role: 'child', name: 'Sara' });
+  assert.equal(r.body.status, 'pending');
+  assert.equal(inbox(parent, 'join'), 1);
+  assert.equal((await post('/join/status', { idToken: sara })).body.status, 'pending');
+  pass('primo accesso Google: scelta del ruolo, la richiesta arriva ai genitori');
+  const papa = await post('/login', { member_id: parent, pin: 'segreta1' });
+  const state = await (await realFetch(`${base}/state`, { headers: { Cookie: papa.cookie, 'X-DQ': '1' } })).json();
+  const jr = state.parent.joinRequests.find((x) => x.email === 'sara@example.com');
+  assert.ok(jr);
+  assert.equal((await post(`/join-requests/${jr.id}/approve`, {}, r.cookie)).status, 401);
+  r = await post(`/join-requests/${jr.id}/approve`, {}, papa.cookie);
+  const saraM = db.prepare('SELECT * FROM members WHERE id = ?').get(r.body.member_id);
+  assert.equal(saraM.role, 'child');
+  assert.equal(saraM.firebase_uid, 'uid-sara');
+  r = await post('/join/status', { idToken: sara });
+  assert.equal(r.body.status, 'approved');
+  assert.ok(r.cookie);
+  assert.equal((await post('/auth/firebase', { idToken: sara })).body.member.name, 'Sara');
+  pass('il genitore accoglie: profilo creato con il ruolo scelto, entra con Google');
+  const leoG = await token('uid-leo', 'leo@example.com');
+  assert.equal((await post('/join/link', { idToken: leoG, member_id: kid, pin: '0000' })).status, 401);
+  r = await post('/join/link', { idToken: leoG, member_id: kid, pin: '1234' });
+  assert.equal(r.body.member.id, kid);
+  assert.equal((await post('/auth/firebase', { idToken: leoG })).body.member.id, kid);
+  pass('"Ho già un profilo": Google collegato al profilo esistente solo con il PIN giusto');
+  assert.equal((await post('/auth/firebase', { idToken: await token('x', 'x@example.com', { provider: 'password' }) })).status, 401);
+  assert.equal((await post('/auth/firebase', { idToken: await token('y', 'y@example.com', { project: 'altro' }) })).status, 401);
+  assert.equal((await post('/auth/firebase', { idToken: 'non-un-token' })).status, 401);
+  const intruso = await token('uid-x', 'intruso@example.com');
+  await post('/join/request', { idToken: intruso, role: 'parent', name: 'Intruso' });
+  const jr2 = db.prepare("SELECT id FROM join_requests WHERE uid = 'uid-x'").get();
+  await post(`/join-requests/${jr2.id}/decline`, {}, papa.cookie);
+  r = await post('/join/status', { idToken: intruso });
+  assert.equal(r.body.status, 'declined');
+  assert.equal(r.cookie, undefined);
+  pass('token non Google, di altri progetti o falsi rifiutati; chi viene rifiutato non entra');
+  server.close();
+  globalThis.fetch = realFetch;
+  delete process.env.FIREBASE_WEB_CONFIG;
+}
+
 console.log(`\n${ok} controlli superati ✅`);
 fs.rmSync(process.env.DATA_DIR, { recursive: true, force: true });
 process.exit(0);

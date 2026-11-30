@@ -62,6 +62,7 @@ jobs:
           SETUP_TOKEN: ${{ secrets.MFA_SETUP_TOKEN }}
           VAPID_SUBJECT: ${{ secrets.MFA_VAPID_SUBJECT }}
           GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_WEB_CLIENT_ID }}
+          FIREBASE_WEB_CONFIG: ${{ vars.FIREBASE_WEB_CONFIG }}
           FCM_SERVICE_ACCOUNT_JSON: ${{ secrets.FCM_SERVICE_ACCOUNT_JSON }}
           ALEXA_TOKEN: ${{ secrets.MFA_ALEXA_TOKEN }}
         run: |

@@ -2,25 +2,31 @@
 // Compilato da tools/build-app.mjs in www/js/native-bundle.js ed esposto come window.MFANative.
 import { Capacitor } from '@capacitor/core';
 import { PushNotifications } from '@capacitor/push-notifications';
-import { SocialLogin } from '@capgo/capacitor-social-login';
+import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import { Share } from '@capacitor/share';
 import { Filesystem, Directory } from '@capacitor/filesystem';
-
-let googleReady = null;
 
 window.MFANative = {
   platform: Capacitor.getPlatform(),
 
-  // Accesso con Google (Credential Manager). Restituisce l'ID token da far verificare al server.
-  async googleLogin(webClientId) {
-    googleReady ||= SocialLogin.initialize({ google: { webClientId, skipAuthOnlyAuthorizationAfterSignIn: true } });
-    await googleReady;
-    const res = await SocialLogin.login({ provider: 'google', options: {} });
-    return res?.result?.idToken || null;
+  // Accesso con Google tramite Firebase Authentication (scelta dell'account di Android).
+  // Restituisce l'ID token Firebase da far verificare al server.
+  async googleLogin() {
+    await FirebaseAuthentication.signInWithGoogle();
+    const { token } = await FirebaseAuthentication.getIdToken();
+    return token || null;
+  },
+
+  // Token aggiornato dell'utente già entrato (serve mentre si aspetta l'approvazione).
+  async googleIdToken() {
+    const { user } = await FirebaseAuthentication.getCurrentUser();
+    if (!user) return null;
+    const { token } = await FirebaseAuthentication.getIdToken();
+    return token || null;
   },
 
   async logoutGoogle() {
-    try { await SocialLogin.logout({ provider: 'google' }); } catch { /* non era connesso */ }
+    try { await FirebaseAuthentication.signOut(); } catch { /* non era connesso */ }
   },
 
   // Condivisione con foto (WhatsApp o altro): la foto passa da un file temporaneo nella cache dell'app.

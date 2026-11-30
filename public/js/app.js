@@ -65,7 +65,7 @@ on('tab', async (ds) => {
 on('logout', async () => {
   await api.logout();
   S.data = null; S.screen = 'picker'; S.tab = null; S.quests = null; S.settings = null; S.stats = null;
-  native()?.logoutGoogle?.();
+  await googleSignOut();
   await loadStatus();
   render();
 });
@@ -199,6 +199,118 @@ on('push-enable', () => enablePush());
 on('reload', () => location.reload());
 on('push-dismiss', () => { S.pushDismissed = true; store.set('sessionStorage', 'dq_push_x', '1'); render(); });
 
+// ---------- Accesso con Google (Firebase) e ingresso in famiglia ----------
+const firebaseCfg = () => S.status?.firebase || null;
+// Nell'app serve la configurazione Firebase dentro l'APK (google-services.json).
+const googleAvailable = () => !!firebaseCfg() && !IS_DEMO && (!IS_NATIVE || BUILD.fcm);
+let fbWeb = null;
+const firebaseWeb = () => (fbWeb ||= import('/vendor/firebase-auth.js'));
+
+// fresh=true: token dell'utente già entrato (rinnovato da Firebase), senza aprire la scelta dell'account.
+async function googleIdToken({ fresh = false } = {}) {
+  if (IS_NATIVE) return fresh ? native().googleIdToken() : native().googleLogin();
+  const m = await firebaseWeb();
+  return fresh ? m.currentIdToken(firebaseCfg()) : m.googleSignIn(firebaseCfg());
+}
+
+async function googleSignOut() {
+  clearInterval(joinTimer);
+  try {
+    if (IS_NATIVE) await native()?.logoutGoogle?.();
+    else if (firebaseCfg() && fbWeb) await (await firebaseWeb()).googleSignOut(firebaseCfg());
+  } catch { /* già uscito */ }
+}
+
+const firstName = (n = '') => n.trim().split(/\s+/)[0] || '';
+const ROLE_CARDS = [
+  { role: 'parent', icon: '🦉', title: 'Genitore', text: 'Mamma o papà: confermi le missioni, mandi lodi e vedi come va.', avatar: '🦉' },
+  { role: 'child', icon: '🦊', title: 'Figlio o figlia', text: 'Hai le tue missioni: sali di livello e rimpicciolisci il mostro dello stress.', avatar: '🦊' },
+  { role: 'helper', icon: '🛡️', title: 'Fratello o sorella', text: 'Sei un Guardiano: ti evocano quando serve una mano contro il mostro.', avatar: '🐺' },
+];
+
+on('google-firebase', async () => {
+  const idToken = await googleIdToken();
+  if (!idToken) throw new Error('Accesso Google annullato');
+  const r = await api.firebaseLogin(idToken);
+  if (!r.needsJoin) { await enterApp(); return; }
+  S.join = {
+    profile: r.profile, profiles: r.profiles || [], role: r.request?.role || null,
+    name: r.request?.name || firstName(r.profile?.name), declined: r.request?.status === 'declined',
+    mode: r.request?.status === 'pending' ? 'wait' : 'choose', linkFor: null,
+  };
+  S.screen = 'join';
+  render();
+  if (S.join.mode === 'wait') startJoinPolling();
+});
+on('join-role', (ds) => { S.join.role = ds.role; render(); });
+on('form:join', async (f) => {
+  if (!S.join.role) throw new Error('Scegli chi sei');
+  const idToken = await googleIdToken({ fresh: true });
+  await api.joinRequest(idToken, S.join.role, f.name, f.avatar);
+  Object.assign(S.join, { mode: 'wait', name: f.name, declined: false });
+  render();
+  startJoinPolling();
+});
+on('join-has-profile', () => { S.join.mode = 'link'; render(); });
+on('join-link-pick', (ds) => { S.join.linkFor = Number(ds.id); S.pin = ''; S.join.mode = 'linkpin'; render(); });
+on('join-back', () => { S.join.mode = S.join.mode === 'linkpin' ? 'link' : 'choose'; render(); });
+on('join-change', async () => {
+  clearInterval(joinTimer);
+  const t = await googleIdToken({ fresh: true });
+  if (t) await api.joinCancel(t);
+  S.join.mode = 'choose';
+  render();
+});
+on('join-exit', async () => {
+  await googleSignOut();
+  S.join = null;
+  S.screen = 'picker';
+  render();
+});
+on('jpinkey', (ds) => {
+  if (ds.k === 'del') S.pin = S.pin.slice(0, -1);
+  else if (S.pin.length < 8) S.pin += ds.k;
+  render();
+});
+on('jpin-ok', () => joinLink(S.pin));
+on('form:joinlink', (f) => joinLink(f.pin));
+
+async function joinLink(pin) {
+  try {
+    const t = await googleIdToken({ fresh: true });
+    await api.joinLink(t, S.join.linkFor, pin);
+  } catch (err) {
+    S.pin = '';
+    render();
+    toast(err.status === 429 ? 'Pausa di sicurezza ⏳' : 'Non collegato', err.message, { error: true });
+    return;
+  }
+  S.join = null;
+  toast('Account Google collegato ✅', 'Da ora entri con Google.');
+  await enterApp();
+}
+
+let joinTimer = null;
+function startJoinPolling() {
+  clearInterval(joinTimer);
+  joinTimer = setInterval(() => run(async () => {
+    if (S.screen !== 'join' || S.join?.mode !== 'wait') { clearInterval(joinTimer); return; }
+    const t = await googleIdToken({ fresh: true });
+    if (!t) return;
+    const r = await api.joinStatus(t);
+    if (r.status === 'approved') {
+      clearInterval(joinTimer);
+      S.join = null;
+      toast('Benvenuto in squadra! 🎉', 'Un genitore ti ha accolto.');
+      await enterApp();
+    } else if (r.status === 'declined' || r.status === 'none') {
+      clearInterval(joinTimer);
+      Object.assign(S.join, { mode: 'choose', declined: r.status === 'declined' });
+      render();
+    }
+  }), 4000);
+}
+
 // ---------- Accesso ----------
 on('google-native', async () => {
   const idToken = await native().googleLogin(S.status.googleClientId);
@@ -325,17 +437,89 @@ function serverView() {
       <button class="btn primary block big">Collega</button></form></div>`;
 }
 
+function profilesGrid(members, act = 'pick') {
+  const roleName = (m) => (m.role === 'parent' ? 'Genitore' : m.role === 'helper' ? 'Guardiano' : 'Giocatore');
+  return html`<div class="profiles">${members.map((m) => html`<button class="profile" data-act="${act}" data-id="${m.id}">
+    <span class="avatar" style="--c:${m.color || '#8b7bff'}">${m.avatar}</span>${m.name}
+    <span class="tiny muted">${roleName(m)}</span></button>`)}</div>`;
+}
+
 function pickerView() {
   const st = S.status;
+  const serverBtn = IS_NATIVE ? html`<button class="btn ghost sm" data-act="change-server">Server: ${CONFIG.serverUrl}</button>` : '';
+  if (googleAvailable()) {
+    return html`<div class="splash">
+      <div><div class="logo">${{ __html: LOGO }}</div><div class="muted">${st.family}</div></div>
+      <button class="btn google block big" data-act="google-firebase">${{ __html: G_ICON }} Accedi con Google</button>
+      <div class="small muted center">Primo accesso? Dopo Google scegli se sei genitore, figlio o fratello: un genitore ti accoglie in squadra.</div>
+      <details class="pin-fallback"><summary>Entra con il PIN</summary>${profilesGrid(st.members)}</details>
+      ${serverBtn}
+    </div>`;
+  }
+  const note = firebaseCfg() && IS_NATIVE && !BUILD.fcm
+    ? html`<div class="small muted center">L'accesso con Google arriva con la prossima versione dell'app: per ora entra con il PIN.</div>` : '';
   return html`<div class="splash">
     <div><div class="logo">${{ __html: LOGO }}</div><div class="muted">${st.family}</div></div>
-    ${googleBlock()}
-    ${st.googleClientId ? html`<div class="small muted center">oppure scegli il profilo ed entra con il PIN</div>` : ''}
+    ${firebaseCfg() ? '' : googleBlock()}
+    ${!firebaseCfg() && st.googleClientId ? html`<div class="small muted center">oppure scegli il profilo ed entra con il PIN</div>` : ''}
+    ${note}
     <h2>Chi gioca?</h2>
-    <div class="profiles">${st.members.map((m) => html`<button class="profile" data-act="pick" data-id="${m.id}">
-      <span class="avatar" style="--c:${m.color}">${m.avatar}</span>${m.name}
-      <span class="tiny muted">${m.role === 'parent' ? 'Genitore' : 'Giocatore'}</span></button>`)}</div>
-    ${IS_NATIVE ? html`<button class="btn ghost sm" data-act="change-server">Server: ${CONFIG.serverUrl}</button>` : ''}
+    ${profilesGrid(st.members)}
+    ${serverBtn}
+  </div>`;
+}
+
+function joinView() {
+  const j = S.join;
+  const head = html`<div class="logo">${{ __html: LOGO }}</div>`;
+  const pic = j.profile?.picture ? html`<img class="gphoto" src="${j.profile.picture}" alt="" referrerpolicy="no-referrer">` : '';
+  if (j.mode === 'wait') {
+    const who = ROLE_CARDS.find((c) => c.role === j.role);
+    return html`<div class="splash center">${head}
+      <div class="big-emoji wait">⏳</div>
+      <h1>Richiesta inviata ✨</h1>
+      <p class="muted">${j.name}, aspetta che un genitore ti accolga in squadra${who ? ` come ${who.title.toLowerCase()}` : ''}. Appena ti accetta entri da solo: puoi lasciare aperta questa schermata.</p>
+      <button class="btn ghost" data-act="join-change">Cambia scelta</button>
+      <button class="btn ghost sm" data-act="join-exit">Esci</button></div>`;
+  }
+  if (j.mode === 'link') {
+    return html`<div class="splash">${head}
+      <button class="btn ghost sm" data-act="join-back">← Indietro</button>
+      <h1>Qual è il tuo profilo?</h1>
+      <p class="muted">Per collegarlo al tuo account Google ti chiediamo il suo PIN (o la password) una volta sola.</p>
+      ${j.profiles.length ? profilesGrid(j.profiles, 'join-link-pick') : html`<div class="card small muted">Tutti i profili hanno già un account Google collegato.</div>`}</div>`;
+  }
+  if (j.mode === 'linkpin') {
+    const m = j.profiles.find((x) => x.id === j.linkFor);
+    const top = html`<button class="btn ghost sm" data-act="join-back">← Indietro</button>
+      <div class="center"><div class="avatar" style="--c:#8b7bff;margin:0 auto;width:80px;height:80px;font-size:2.8rem;border-radius:28px">${m?.avatar || '🙂'}</div>
+      <h1 style="margin-top:.6rem">Sei ${m?.name}?</h1><p class="muted small">Inserisci il ${m?.role === 'parent' ? 'la password' : 'PIN'} di questo profilo.</p></div>`;
+    if (m?.role === 'parent') {
+      return html`<div class="splash">${top}<form data-form="joinlink" class="stack">
+        <input class="input" type="password" name="pin" required autocomplete="current-password" placeholder="Password" aria-label="Password">
+        <button class="btn primary block big">Collega</button></form></div>`;
+    }
+    return html`<div class="splash">${top}
+      <div class="pin-dots" aria-label="PIN">${Array.from({ length: Math.max(4, S.pin.length) }, (_, i) => html`<i class="${i < S.pin.length ? 'on' : ''}"></i>`)}</div>
+      <div class="pinpad">${['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((k) => html`<button data-act="jpinkey" data-k="${k}">${k}</button>`)}
+        <button data-act="jpinkey" data-k="del" aria-label="Cancella">⌫</button><button data-act="jpinkey" data-k="0">0</button>
+        <button data-act="jpin-ok" aria-label="Collega" style="background:linear-gradient(135deg,#2fd3b5,#3fb7ff);color:#08202a">▶</button></div></div>`;
+  }
+  const sel = ROLE_CARDS.find((c) => c.role === j.role);
+  const avatarDef = sel?.avatar || '🦊';
+  return html`<div class="splash">${head}
+    <div class="center">${pic}<h1>Ciao ${firstName(j.profile?.name) || ''}!</h1>
+      <p class="muted">Primo accesso alla squadra <b>${S.status.family}</b>. Chi sei?</p></div>
+    ${j.declined ? html`<div class="card warn small">Un genitore non ha confermato la richiesta. Controlla la scelta o parlane con lui.</div>` : ''}
+    <div class="roles" role="radiogroup" aria-label="Chi sei">${ROLE_CARDS.map((c) => html`<button class="role-card ${j.role === c.role ? 'on' : ''}" role="radio" aria-checked="${j.role === c.role}" data-act="join-role" data-role="${c.role}">
+      <span class="role-ic">${c.icon}</span><span><b>${c.title}</b><span class="small muted">${c.text}</span></span></button>`)}</div>
+    ${sel ? html`<form data-form="join" class="card stack">
+      <div class="field"><label class="f" for="jn">Come ti chiamano in famiglia?</label><input id="jn" class="input" name="name" required maxlength="30" value="${j.name || ''}"></div>
+      <div class="field"><label class="f">Il tuo avatar</label><div class="emoji-grid">${AVATARS.map((e) => html`<button type="button" class="${e === avatarDef ? 'on' : ''}" data-act="pick-emoji" data-v="${e}">${e}</button>`)}</div>
+        <input type="hidden" name="avatar" value="${avatarDef}"></div>
+      <button class="btn primary block big">Chiedi di entrare ✨</button></form>` : ''}
+    <button class="btn ghost" data-act="join-has-profile">Ho già un profilo in famiglia (creato con il PIN)</button>
+    <button class="btn ghost sm" data-act="join-exit">Esci</button>
   </div>`;
 }
 
@@ -379,13 +563,14 @@ function render() {
   else if (S.screen === 'setup') out = setupView();
   else if (S.screen === 'picker') out = pickerView();
   else if (S.screen === 'pin') out = pinView();
+  else if (S.screen === 'join') out = joinView();
   else {
     const parent = S.data.me.role === 'parent';
     out = html`${parent ? renderParent(S) : renderChild(S)}${tabbar(parent ? PARENT_TABS : CHILD_TABS)}`;
   }
   root.innerHTML = out.__html;
   hydratePhotos(root);
-  if (S.screen === 'picker') mountGoogleButton();
+  if (S.screen === 'picker' && !firebaseCfg()) mountGoogleButton();
   if (S.screen === 'main' && S.tab === 'stats' && S.stats) drawCharts(root, S.stats);
 }
 

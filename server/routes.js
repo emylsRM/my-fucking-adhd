@@ -8,7 +8,7 @@ import {
 } from './auth.js';
 import * as E from './engine.js';
 import { notify, speak, alexaUsage, vapidPublicKey } from './notify.js';
-import { verifyGoogleIdToken, googleWebClientId, fcmEnabled } from './google.js';
+import { verifyGoogleIdToken, googleWebClientId, fcmEnabled, verifyFirebaseIdToken, firebaseWebConfig } from './google.js';
 import { dayKey, weekKey, weekDays, addDays, atTime } from './time.js';
 import { levelInfo, computeStreak, computeBadges, MONSTER } from '../shared/game.js';
 import { seedFamily, insertQuest, QUEST_TEMPLATES } from './seed.js';
@@ -49,6 +49,7 @@ api.get('/status', (_req, res) => {
     family: allSettings().family_name,
     members: db.prepare('SELECT id, name, role, avatar, color FROM members ORDER BY role DESC, id').all(),
     googleClientId: googleWebClientId(),
+    firebase: firebaseWebConfig(),
     fcm: fcmEnabled(),
   });
 });
@@ -112,6 +113,154 @@ api.post('/auth/google', async (req, res) => {
   res.json({ ok: true, token: createSession(res, req, m.id), member: { id: m.id, name: m.name } });
 });
 
+// ---------- Accesso con Google (Firebase) e ingresso in famiglia ----------
+const ROLE_LABEL = { parent: 'genitore', child: 'figlio/a con le missioni', helper: 'Guardiano (fratello o sorella)' };
+const idTokenOf = (req) => {
+  const t = typeof req.body?.idToken === 'string' ? req.body.idToken : '';
+  if (!t || t.length > 4096) throw bad('Accesso Google mancante');
+  return t;
+};
+
+async function firebaseUser(req) {
+  const key = `${req.ip}|firebase`;
+  const allowed = loginAllowed(key);
+  if (!allowed.ok) throw E.httpError(429, `Troppi tentativi: riprova tra ${allowed.wait} secondi`);
+  try {
+    return await verifyFirebaseIdToken(idTokenOf(req));
+  } catch (e) {
+    loginFailed(key);
+    throw e;
+  }
+}
+
+// Profilo già collegato a questo account Google? (anche solo per email, dalle versioni precedenti)
+function linkedMember(g) {
+  let m = db.prepare('SELECT * FROM members WHERE firebase_uid = ?').get(g.uid);
+  if (!m) {
+    m = db.prepare('SELECT * FROM members WHERE google_email = ? AND firebase_uid IS NULL').get(g.email);
+    if (m) db.prepare('UPDATE members SET firebase_uid = ? WHERE id = ?').run(g.uid, m.id);
+  }
+  return m || null;
+}
+
+function joinInfo(g) {
+  const r = db.prepare('SELECT * FROM join_requests WHERE uid = ?').get(g.uid);
+  return {
+    ok: true, needsJoin: true,
+    profile: { name: g.name, email: g.email, picture: g.picture },
+    request: r ? { status: r.status, role: r.role, name: r.name } : null,
+    // Per "Ho già un profilo": solo i profili non ancora collegati a un account Google.
+    profiles: db.prepare('SELECT id, name, role, avatar FROM members WHERE firebase_uid IS NULL ORDER BY role DESC, id').all(),
+  };
+}
+
+api.post('/auth/firebase', async (req, res) => {
+  if (needsSetup()) throw E.httpError(409, 'La famiglia non è ancora stata creata');
+  const g = await firebaseUser(req);
+  const m = linkedMember(g);
+  if (!m) return res.json(joinInfo(g));
+  res.json({ ok: true, token: createSession(res, req, m.id), member: { id: m.id, name: m.name } });
+});
+
+// "Chi sei?": richiesta di ingresso con il ruolo scelto, da approvare da un genitore.
+api.post('/join/request', async (req, res) => {
+  const g = await firebaseUser(req);
+  if (linkedMember(g)) throw E.httpError(409, 'Questo account è già in famiglia: rientra con Google');
+  const b = req.body || {};
+  const role = ['parent', 'child', 'helper'].includes(b.role) ? b.role : null;
+  const name = str(b.name, 30);
+  if (!role) throw bad('Scegli chi sei');
+  if (!name) throw bad('Scrivi il tuo nome');
+  const pending = db.prepare("SELECT COUNT(*) c FROM join_requests WHERE status = 'pending' AND uid != ?").get(g.uid).c;
+  if (pending >= 10) throw E.httpError(429, 'Ci sono già molte richieste in attesa: chiedi a un genitore di guardarle');
+  const avatar = str(b.avatar, 8) || (role === 'helper' ? '🐺' : role === 'parent' ? '🦉' : '🦊');
+  db.prepare(`INSERT INTO join_requests(uid, email, name, avatar, role, status, created_at) VALUES (?, ?, ?, ?, ?, 'pending', ?)
+              ON CONFLICT(uid) DO UPDATE SET email = excluded.email, name = excluded.name, avatar = excluded.avatar,
+              role = excluded.role, status = 'pending', member_id = NULL, created_at = excluded.created_at, decided_at = NULL, decided_by = NULL`)
+    .run(g.uid, g.email, name, avatar, role, Date.now());
+  logEvent(null, 'join_request', { role });
+  for (const p of db.prepare("SELECT id FROM members WHERE role = 'parent'").all()) {
+    await notify(p.id, { kind: 'join', title: '🆕 Qualcuno vuole entrare in squadra', body: `${name} (${g.email}) chiede di entrare come ${ROLE_LABEL[role]}. Decidi dalla Plancia.`, urgent: false });
+  }
+  res.json({ ok: true, status: 'pending' });
+});
+
+// Il telefono in attesa chiede ogni tanto: appena un genitore accoglie, entra.
+api.post('/join/status', async (req, res) => {
+  const g = await firebaseUser(req);
+  const m = linkedMember(g);
+  if (m) return res.json({ ok: true, status: 'approved', token: createSession(res, req, m.id) });
+  const r = db.prepare('SELECT status FROM join_requests WHERE uid = ?').get(g.uid);
+  res.json({ ok: true, status: r?.status || 'none' });
+});
+
+// "Ho già un profilo": collega Google a un profilo esistente dimostrando di conoscerne il PIN.
+api.post('/join/link', async (req, res) => {
+  const g = await firebaseUser(req);
+  if (linkedMember(g)) throw E.httpError(409, 'Questo account è già collegato');
+  const id = int(req.body?.member_id, 1, 1e9);
+  const key = `${req.ip}|${id}`;
+  const allowed = loginAllowed(key);
+  if (!allowed.ok) throw E.httpError(429, `Troppi tentativi: riprova tra ${allowed.wait} secondi`);
+  const m = id && member(id);
+  if (!m || m.firebase_uid || !verifyPin(String(req.body?.pin ?? ''), m.pin_hash)) {
+    loginFailed(key);
+    throw E.httpError(401, 'PIN non corretto');
+  }
+  loginSucceeded(key);
+  const other = db.prepare('SELECT id FROM members WHERE google_email = ? AND id != ?').get(g.email, m.id);
+  db.transaction(() => {
+    db.prepare('UPDATE members SET firebase_uid = ?, google_email = ? WHERE id = ?').run(g.uid, other ? m.google_email : g.email, m.id);
+    db.prepare('DELETE FROM join_requests WHERE uid = ?').run(g.uid);
+  })();
+  logEvent(m.id, 'google_linked', {});
+  res.json({ ok: true, token: createSession(res, req, m.id), member: { id: m.id, name: m.name } });
+});
+
+api.post('/join/cancel', async (req, res) => {
+  const g = await firebaseUser(req);
+  db.prepare("DELETE FROM join_requests WHERE uid = ? AND status != 'approved'").run(g.uid);
+  res.json({ ok: true });
+});
+
+// Il genitore accoglie: nuovo profilo con il ruolo scelto, oppure collegamento a un profilo esistente.
+api.post('/join-requests/:id/approve', requireParent, (req, res) => {
+  const r = db.prepare("SELECT * FROM join_requests WHERE id = ? AND status = 'pending'").get(int(req.params.id, 1, 1e12));
+  if (!r) throw E.httpError(404, 'Richiesta non trovata');
+  const b = req.body || {};
+  if (db.prepare('SELECT 1 FROM members WHERE firebase_uid = ?').get(r.uid)) throw E.httpError(409, 'Account già collegato');
+  let memberId;
+  if (b.member_id) {
+    const m = member(int(b.member_id, 1, 1e9));
+    if (!m) throw E.httpError(404, 'Profilo non trovato');
+    if (m.firebase_uid) throw bad(`${m.name} ha già un account Google collegato`);
+    const emailFree = !db.prepare('SELECT 1 FROM members WHERE google_email = ? AND id != ?').get(r.email, m.id);
+    db.prepare('UPDATE members SET firebase_uid = ?, google_email = ? WHERE id = ?').run(r.uid, emailFree ? r.email : m.google_email, m.id);
+    memberId = m.id;
+  } else {
+    const role = ['parent', 'child', 'helper'].includes(b.role) ? b.role : r.role;
+    if (db.prepare('SELECT 1 FROM members WHERE google_email = ?').get(r.email)) throw bad('Questa email è già collegata a un altro profilo');
+    const count = db.prepare('SELECT COUNT(*) c FROM members').get().c;
+    // Niente PIN: si entra con Google. Un genitore può impostarne uno dopo, da Famiglia.
+    const pinHash = hashPin(crypto.randomBytes(24).toString('base64'));
+    memberId = Number(db.prepare(`INSERT INTO members(name, role, avatar, color, pin_hash, plays, google_email, firebase_uid, guardian, created_at)
+                                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(r.name, role, r.avatar, COLORS[count % COLORS.length], pinHash, role === 'helper' ? 0 : 1, r.email, r.uid, role === 'helper' ? 1 : 0, Date.now())
+      .lastInsertRowid);
+  }
+  db.prepare("UPDATE join_requests SET status = 'approved', member_id = ?, decided_at = ?, decided_by = ? WHERE id = ?")
+    .run(memberId, Date.now(), req.user.id, r.id);
+  logEvent(req.user.id, 'join_approved', { member: memberId });
+  res.json({ ok: true, member_id: memberId });
+});
+
+api.post('/join-requests/:id/decline', requireParent, (req, res) => {
+  const info = db.prepare("UPDATE join_requests SET status = 'declined', decided_at = ?, decided_by = ? WHERE id = ? AND status = 'pending'")
+    .run(Date.now(), req.user.id, int(req.params.id, 1, 1e12));
+  if (!info.changes) throw E.httpError(404, 'Richiesta non trovata');
+  res.json({ ok: true });
+});
+
 api.post('/logout', (req, res) => {
   destroySession(req, res);
   res.json({ ok: true });
@@ -167,7 +316,7 @@ function autonomyCount(memberId, fromDay, toDay) {
 function publicMember(m, full = false) {
   const base = { id: m.id, name: m.name, role: m.role, avatar: m.avatar, color: m.color, plays: !!m.plays,
     xp: m.xp, gems: m.gems, level: levelInfo(m.xp), guardian: E.isGuardian(m), phone: m.phone || '' };
-  if (full) Object.assign(base, { alexa_device: m.alexa_device || '', google_device: m.google_device || '', google_email: m.google_email || '', share_mood: !!m.share_mood });
+  if (full) Object.assign(base, { alexa_device: m.alexa_device || '', google_device: m.google_device || '', google_email: m.google_email || '', share_mood: !!m.share_mood, google_linked: !!m.firebase_uid });
   return base;
 }
 
@@ -219,6 +368,7 @@ api.get('/state', requireAuth, (req, res) => {
   if (me.role === 'parent') {
     const wk = weekDays(weekKey(today));
     state.parent = {
+      joinRequests: db.prepare("SELECT id, email, name, avatar, role, created_at FROM join_requests WHERE status = 'pending' ORDER BY id").all(),
       help: db.prepare(`SELECT * FROM runs WHERE status = 'help' AND day = ?`).all(today).map((r) => ({
         ...runDto(r),
         summon: db.prepare(`SELECT s.status, m.name guardian_name, m.avatar guardian_avatar FROM summons s JOIN members m ON m.id = s.guardian_id
@@ -558,6 +708,9 @@ api.put('/members/:id', requireParent, (req, res) => {
   db.prepare(`UPDATE members SET name = ?, avatar = ?, color = ?, alexa_device = ?, google_device = ?, plays = ?, google_email = ?,
               phone = ?, guardian = ? WHERE id = ?`)
     .run(name, avatar, color, alexa || null, gdev || null, plays, ge, phone, guardian, id);
+  // Email Google cambiata o tolta: l'account collegato non vale più per questo profilo.
+  if (ge !== m.google_email) db.prepare('UPDATE members SET firebase_uid = NULL WHERE id = ?').run(id);
+  if (b.unlink_google === true) db.prepare('UPDATE members SET firebase_uid = NULL, google_email = NULL WHERE id = ?').run(id);
   if (b.pin) {
     const pin = m.role === 'parent' ? parentPin(b.pin) : childPin(b.pin);
     if (!pin) throw bad(m.role === 'parent' ? 'Password di almeno 6 caratteri' : 'PIN da 4 a 8 cifre');

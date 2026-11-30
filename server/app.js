@@ -4,12 +4,15 @@ import express from 'express';
 import { loadSession, csrfGuard, cors } from './auth.js';
 import { api } from './routes.js';
 
-// accounts.google.com serve solo al pulsante "Accedi con Google" (Google Identity Services).
+// Domini Google ammessi solo per l'accesso: Firebase Authentication (finestra e
+// iframe su *.firebaseapp.com, API identitytoolkit/securetoken) e Google Identity Services.
 export const SECURITY_HEADERS = {
   'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob: https://*.googleusercontent.com; " +
     "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; " +
-    "script-src 'self' https://accounts.google.com/gsi/client; frame-src https://accounts.google.com/gsi/; " +
-    "connect-src 'self' https://accounts.google.com/gsi/; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "script-src 'self' https://accounts.google.com/gsi/client https://apis.google.com; " +
+    "frame-src https://accounts.google.com https://*.firebaseapp.com; " +
+    "connect-src 'self' https://accounts.google.com/gsi/ https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; " +
+    "frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',

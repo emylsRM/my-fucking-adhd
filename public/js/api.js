@@ -40,6 +40,13 @@ export const api = {
   setup: (b) => post('/setup', b),
   login: (member_id, pin) => post('/login', { member_id, pin }),
   googleLogin: (credential) => post('/auth/google', { credential }),
+  firebaseLogin: (idToken) => post('/auth/firebase', { idToken }),
+  joinRequest: (idToken, role, name, avatar) => post('/join/request', { idToken, role, name, avatar }),
+  joinStatus: (idToken) => post('/join/status', { idToken }),
+  joinLink: (idToken, member_id, pin) => post('/join/link', { idToken, member_id, pin }),
+  joinCancel: (idToken) => post('/join/cancel', { idToken }),
+  approveJoin: (id, body = {}) => post(`/join-requests/${id}/approve`, body),
+  declineJoin: (id) => post(`/join-requests/${id}/decline`),
   logout: () => post('/logout').finally(() => CONFIG.setToken(null)),
   state: () => get('/state'),
 
