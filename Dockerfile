@@ -18,12 +18,13 @@ COPY server ./server
 COPY shared ./shared
 COPY public ./public
 
+# Niente USER né VOLUME qui: server/start.js parte come root solo per sistemare i
+# permessi del disco dati (i servizi cloud lo montano come root), poi passa subito
+# all'utente "node". Il disco si collega da docker-compose o dal servizio cloud.
 RUN mkdir -p /data && chown node:node /data
-USER node
-VOLUME ["/data"]
 EXPOSE 8080
 
 HEALTHCHECK --interval=60s --timeout=5s \
-  CMD node -e "fetch('http://localhost:8080/api/status').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD node -e "fetch('http://localhost:'+(process.env.PORT||8080)+'/api/status').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
-CMD ["node", "server/index.js"]
+CMD ["node", "server/start.js"]

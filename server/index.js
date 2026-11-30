@@ -56,7 +56,10 @@ app.listen(PORT, () => {
   console.log(`My F*cking ADHD in ascolto su http://localhost:${PORT}`);
   if (db.prepare('SELECT COUNT(*) c FROM members').get().c === 0) {
     console.log('──────────────────────────────────────────────');
-    console.log(`  Primo avvio: codice di configurazione = ${setupState.token}`);
+    // Se il codice l'hai scelto tu (SETUP_TOKEN) non finisce nei log del servizio cloud.
+    console.log(process.env.SETUP_TOKEN
+      ? '  Primo avvio: usa il codice che hai impostato in SETUP_TOKEN'
+      : `  Primo avvio: codice di configurazione = ${setupState.token}`);
     console.log('──────────────────────────────────────────────');
   }
 });

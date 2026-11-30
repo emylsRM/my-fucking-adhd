@@ -4,7 +4,7 @@
   "description": "My F*cking ADHD: routine a missioni per ragazzi con ADHD, con area genitori, app Android e promemoria su Alexa e Google",
   "main": "server/index.js",
   "scripts": {
-    "start": "node server/index.js",
+    "start": "node server/start.js",
     "dev": "node --watch server/index.js",
     "build:demo": "node tools/build-demo.mjs",
     "test": "node tools/smoke-test.mjs",

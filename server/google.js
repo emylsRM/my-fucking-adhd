@@ -1,7 +1,7 @@
 // Servizi Google: verifica dell'accesso con Google, notifiche FCM per l'app
 // Android, annunci sugli speaker Google/Nest (Home Assistant o Cast diretto).
 import fs from 'node:fs';
-import { OAuth2Client, GoogleAuth } from 'google-auth-library';
+import { OAuth2Client, JWT } from 'google-auth-library';
 import castv2 from 'castv2-client';
 
 // ---------- Accesso con Google ----------
@@ -29,16 +29,24 @@ export async function verifyGoogleIdToken(idToken) {
 }
 
 // ---------- Firebase Cloud Messaging (HTTP v1) ----------
-// FCM_SERVICE_ACCOUNT_FILE = percorso del JSON dell'account di servizio Firebase.
+// Account di servizio Firebase: FCM_SERVICE_ACCOUNT_JSON (contenuto del file, comodo
+// sui servizi cloud) oppure FCM_SERVICE_ACCOUNT_FILE (percorso del file).
 let fcm = null;
+function loadServiceAccount() {
+  const inline = process.env.FCM_SERVICE_ACCOUNT_JSON;
+  if (inline && inline.trim()) return JSON.parse(inline);
+  const file = process.env.FCM_SERVICE_ACCOUNT_FILE;
+  if (file && fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8'));
+  return null;
+}
 function fcmClient() {
   if (fcm !== null) return fcm;
-  const file = process.env.FCM_SERVICE_ACCOUNT_FILE;
-  if (!file || !fs.existsSync(file)) { fcm = false; return fcm; }
-  const credentials = JSON.parse(fs.readFileSync(file, 'utf8'));
+  let credentials = null;
+  try { credentials = loadServiceAccount(); } catch { console.error('Account di servizio Firebase non leggibile: notifiche dell\'app disattivate'); }
+  if (!credentials?.project_id) { fcm = false; return fcm; }
   fcm = {
     projectId: credentials.project_id,
-    auth: new GoogleAuth({ credentials, scopes: ['https://www.googleapis.com/auth/firebase.messaging'] }),
+    client: new JWT({ email: credentials.client_email, key: credentials.private_key, scopes: ['https://www.googleapis.com/auth/firebase.messaging'] }),
   };
   return fcm;
 }
@@ -69,8 +77,7 @@ export async function sendFcm(token, n) {
     },
   };
   try {
-    const client = await c.auth.getClient();
-    await client.request({
+    await c.client.request({
       url: `https://fcm.googleapis.com/v1/projects/${c.projectId}/messages:send`,
       method: 'POST',
       data: { message },

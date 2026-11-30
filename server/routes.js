@@ -29,7 +29,9 @@ const COLORS = ['#8b7bff', '#2fd3b5', '#ffb84d', '#ff6b8b', '#4db5ff', '#a3e05a'
 
 // ---------- Setup iniziale ----------
 export const setupState = {
-  token: process.env.SETUP_TOKEN || crypto.randomBytes(4).toString('hex').toUpperCase(),
+  // Online il server è raggiungibile da chiunque finché la famiglia non è creata:
+  // codice da 64 bit, non indovinabile per tentativi.
+  token: (process.env.SETUP_TOKEN || crypto.randomBytes(8).toString('hex')).trim().toUpperCase(),
 };
 const needsSetup = () => db.prepare('SELECT COUNT(*) c FROM members').get().c === 0;
 
@@ -46,9 +48,9 @@ api.get('/status', (_req, res) => {
 api.post('/setup', (req, res) => {
   if (!needsSetup()) throw E.httpError(409, 'Configurazione già completata');
   const b = req.body || {};
-  const tok = String(b.token || '');
+  const tok = String(b.token || '').trim().toUpperCase();
   if (tok.length !== setupState.token.length ||
-      !crypto.timingSafeEqual(Buffer.from(tok.toUpperCase()), Buffer.from(setupState.token))) {
+      !crypto.timingSafeEqual(Buffer.from(tok), Buffer.from(setupState.token))) {
     throw E.httpError(403, 'Codice di configurazione errato (lo trovi nel log del server)');
   }
   const pName = str(b.parent?.name, 30), cName = str(b.child?.name, 30);

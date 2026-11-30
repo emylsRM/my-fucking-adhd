@@ -19,6 +19,8 @@
 
 ## 1. Server
 
+Il server deve restare sempre acceso. **Non hai un PC acceso 24 ore su 24?** Mettilo online su Railway o Fly.io seguendo [`SERVER-ONLINE.md`](SERVER-ONLINE.md): bastano pochi dollari al mese, nessun computer a casa.
+
 ### Con Docker
 
 ```bash
