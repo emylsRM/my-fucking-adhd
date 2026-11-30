@@ -56,6 +56,13 @@ export const GUIDE = [
     sources: [SRC.chadd, SRC.stand],
   },
   {
+    icon: '🛡️',
+    title: 'Chiedere aiuto è un\'abilità: lasciate che scelga lui a chi',
+    text: 'Saper chiedere aiuto va rinforzato come qualsiasi altro comportamento utile. Quando è il ragazzo a scegliere chi chiamare, l\'aiuto resta una sua iniziativa e non diventa un altro controllo dall\'alto: è lo stesso equilibrio tra supporto e autonomia che i programmi per adolescenti cercano di proteggere.',
+    app: 'I Guardiani (fratelli, nonni, amici di famiglia) arrivano solo se evocati con «Adesto, Custos!», possono rispondere «Ora non posso» senza conseguenze, non convalidano le missioni e non vedono i grafici. La foto su WhatsApp è facoltativa, la decide lui e sul server si cancella dopo 7 giorni.',
+    sources: [SRC.micro, SRC.stand],
+  },
+  {
     icon: '💬',
     title: 'Comunicazione positiva',
     text: 'Tra le abilità che il parent training insegna ci sono la comunicazione positiva (attenzione piena, ascolto), il rinforzo positivo e una struttura coerente.',

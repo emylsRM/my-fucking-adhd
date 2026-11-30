@@ -2,7 +2,8 @@
 
 **Ogni giorno è un livello.** App Android (più una versione web) che aiuta un ragazzo con ADHD a scandire la giornata trasformando le routine in missioni. Ci sono XP, livelli, medaglie, gemme da spendere in premi concordati e **Grumpo**, il mostro dello stress della famiglia, che si rimpicciolisce con le missioni e cresce quando i genitori devono intervenire.
 
-- **Area ragazzo**: missione del momento con timer visivo e passi da spuntare, "Fatto!", "Ancora 10 min" (una volta per missione), "Mi serve una mano", classifica di famiglia, medaglie, negozio premi, angolo calma con respiro guidato.
+- **Area ragazzo**: missione del momento con timer visivo e passi da spuntare, "Fatto!", "Ancora 10 min" (una volta per missione), "Mi serve una mano" (a mamma e papà o a un **Guardiano** con l'incantesimo *Adesto, Custos!*), foto facoltativa e invio su WhatsApp, classifica di famiglia, medaglie, negozio premi, angolo calma con respiro guidato.
+- **Guardiani**: fratelli, nonni o amici di famiglia che il ragazzo può evocare quando è bloccato. Rispondono "Arrivo!" o "Ora non posso", e aiutare fa rimpicciolire il mostro.
 - **Area genitori**: convalide con lode specifica, richieste di aiuto, registro degli interventi ("🗣️ Gliel'ho ricordato io"), grafici dell'andamento, gestione di missioni e premi, speaker Alexa e Google, guida basata sulle linee guida (vedi `LINEE-GUIDA.md`).
 - **Promemoria**: all'orario della missione partono una notifica sul telefono e un annuncio vocale su Alexa e/o Google Nest, ripetuti ogni N minuti (5 di default). La missione si chiude solo quando un genitore conferma.
 - **Accesso**: con Google (solo gli account associati a un profilo) oppure con PIN o password.
@@ -94,6 +95,7 @@ Grumpo è il mostro **di tutta la famiglia**, non del ragazzo. Ha da 0 a 150 pun
 | Un genitore registra "🗣️ Gliel'ho ricordato io" | **+12** |
 | Missione completata dopo un intervento | −6 |
 | Missione completata **in autonomia** | −10 |
+| Un Guardiano risponde "🛡️ Arrivo!" all'incantesimo | −4 |
 | "Mi serve una mano" | 0: chiedere aiuto non fa crescere il mostro |
 
 Rimpicciolirlo è volutamente più facile che farlo crescere. XP e gemme del ragazzo **non vengono mai toccati**. Quando arriva a zero si apre il forziere della settimana: +25 💎 a tutti.
@@ -105,6 +107,26 @@ Nella scheda **📈 Andamento** i genitori vedono:
 
 Il ragazzo vede solo il mostro, il suo andamento negli ultimi 7 giorni e quante missioni ha fatto da solo. Il perché è spiegato in `LINEE-GUIDA.md`.
 
+## 6. Guardiani, WhatsApp e foto
+
+**Aggiungere un Guardiano.** Famiglia → Membri → Aggiungi, ruolo **Guardiano** (per chi aiuta ma non ha missioni, come un fratello maggiore o un nonno). Un figlio che ha già le sue missioni può diventare anche Guardiano con l'interruttore apposito. Il numero di telefono è facoltativo e serve solo ai link WhatsApp.
+
+**Come funziona l'incantesimo.**
+1. Il ragazzo tocca "Mi serve una mano" e sceglie chi chiamare: mamma e papà, oppure un Guardiano con ✨ *Adesto, Custos!* ✨. Può allegare una foto per mostrare dove è bloccato.
+2. Il Guardiano riceve una notifica urgente (e, se ha uno speaker associato, un annuncio vocale). Risponde "🛡️ Arrivo!" oppure "Ora non posso".
+3. Con "Arrivo!" il mostro cala di 4 punti e il ragazzo vede la festa "Marco sta arrivando!". Con "Ora non posso" la richiesta passa ai genitori, senza conseguenze per nessuno.
+4. Quando la missione viene confermata, il Guardiano riceve 10 XP e 5 💎. Alla prima evocazione il ragazzo sblocca la medaglia ✨ *Evocatore*; al primo "Arrivo!" il Guardiano sblocca 🛡️ *Guardiano della luce*.
+
+I Guardiani non convalidano le missioni e non vedono grafici né interventi.
+
+**WhatsApp.** Sulle richieste di aiuto, sulle evocazioni e sulle missioni dichiarate compare "💬 WhatsApp": apre la chat con il testo già pronto. Se c'è una foto, l'app usa la condivisione di Android, dove scegli WhatsApp e il contatto. L'app non invia nulla da sola.
+
+**Foto.** Facoltative, scelte dal ragazzo. Prima del caricamento il telefono le riduce a 1280 px e le ricodifica in JPEG, il che elimina i metadati EXIF (posizione GPS compresa). Il server accetta solo JPEG, PNG o WebP fino a 2,5 MB, ne controlla il contenuto, le salva con un nome casuale leggibile solo dal servizio e le cancella dopo 7 giorni (impostazione `photo_days`). Si vedono solo dopo l'accesso, mai con un link pubblico.
+
+## 7. Pubblicazione sul Play Store
+
+È possibile, ma richiede alcuni passi in più rispetto all'APK da GitHub: test chiuso con almeno 12 tester per 14 giorni (account personali nuovi), dichiarazione delle app per la salute, privacy policy, eliminazione dell'account dall'app e dal web, nome senza parolacce, sia nella scheda sia nell'app. La checklist completa è in [`PLAY-STORE.md`](PLAY-STORE.md).
+
 ## Sicurezza e privacy
 
 - Dati solo sul tuo server (SQLite). Nessun servizio esterno oltre a quelli che attivi tu.
@@ -114,6 +136,8 @@ Il ragazzo vede solo il mostro, il suo andamento negli ultimi 7 giorni e quante 
 - Blocco progressivo dopo 5 tentativi errati (PIN e Google). CSP restrittiva: `accounts.google.com` è ammesso solo per il pulsante di accesso.
 - Primo avvio protetto da un codice stampato nel log.
 - Push web cifrate end-to-end (VAPID). A FCM, Voice Monkey e Home Assistant arrivano solo titolo e testo dell'avviso (nome e missione): se preferisci, usa un soprannome.
+- Nessun dato di una famiglia reale nel codice: nome della famiglia, membri e missioni si creano al primo avvio. La demo usa una famiglia di fantasia e numeri di telefono della serie riservata alla finzione (+44 7700 900xxx).
+- Foto: ricodificate sul telefono (niente EXIF/GPS), controllate dal server, salvate con permessi `0600` e cancellate dopo 7 giorni.
 - La firma dell'APK sta nei segreti di GitHub, mai nel codice. Dipendenze senza vulnerabilità note (`npm audit`: `protobufjs` è forzato a una versione corretta per la libreria Cast).
 
 ## Backup
@@ -130,7 +154,7 @@ Il nome del volume dipende dalla cartella del progetto: verificalo con `docker v
 
 ```bash
 npm run dev            # server con riavvio automatico
-npm test               # test del motore (21 controlli)
+npm test               # test del motore (27 controlli)
 npm run build:demo     # demo navigabile in un solo file: dist/mfadhd-demo.html
 npm run build:app      # prepara app/www per Capacitor
 ```

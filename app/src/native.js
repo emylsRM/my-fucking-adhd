@@ -3,6 +3,8 @@
 import { Capacitor } from '@capacitor/core';
 import { PushNotifications } from '@capacitor/push-notifications';
 import { SocialLogin } from '@capgo/capacitor-social-login';
+import { Share } from '@capacitor/share';
+import { Filesystem, Directory } from '@capacitor/filesystem';
 
 let googleReady = null;
 
@@ -19,6 +21,16 @@ window.MFANative = {
 
   async logoutGoogle() {
     try { await SocialLogin.logout({ provider: 'google' }); } catch { /* non era connesso */ }
+  },
+
+  // Condivisione con foto (WhatsApp o altro): la foto passa da un file temporaneo nella cache dell'app.
+  async shareImage(dataUrl, text) {
+    const files = [];
+    if (dataUrl) {
+      const { uri } = await Filesystem.writeFile({ path: `mfadhd-${Date.now()}.jpg`, data: dataUrl.split(',')[1], directory: Directory.Cache });
+      files.push(uri);
+    }
+    await Share.share({ text, files, dialogTitle: 'Condividi' });
   },
 
   async pushStatus() {

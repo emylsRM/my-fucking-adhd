@@ -6,7 +6,7 @@ export function mountDemoBar(ctx, { enterApp }) {
   document.body.classList.add('has-demo');
   const bar = document.createElement('div');
   bar.className = 'demo-bar';
-  bar.innerHTML = '<span>🧪 DEMO</span><button data-d="2">🦊 Vista Leo</button><button data-d="1">🦉 Vista Papà</button>'
+  bar.innerHTML = '<span>🧪 DEMO</span><button data-d="2">🦊 Vista Leo</button><button data-d="1">🦉 Vista Papà</button><button data-d="3">🐺 Vista Marco</button>'
     + '<button data-d="nudge">🔔 Simula promemoria</button><button data-d="reset">↺ Ricomincia</button>';
   document.body.prepend(bar);
   const go = async (mid) => {

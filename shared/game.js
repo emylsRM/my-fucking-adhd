@@ -50,7 +50,7 @@ export function computeReward(quest, run) {
 // genitore deve intervenire di persona, si rimpicciolisce con ogni missione
 // completata (ancora di più se fatta in autonomia). Non toglie mai XP o gemme.
 // Rimpicciolirlo è volutamente più facile che farlo crescere.
-export const MONSTER = { start: 40, max: 150, intervention: 12, mission: -6, autonomy: -4 };
+export const MONSTER = { start: 40, max: 150, intervention: 12, mission: -6, autonomy: -4, spell: -4 };
 
 export const MONSTER_STAGES = [
   { min: 0, label: 'Minuscolo e timoroso' },
@@ -113,10 +113,12 @@ export const BADGES = [
   { id: 'help', icon: '🙋', title: 'Chiedere aiuto è da forti', desc: 'Hai chiesto una mano quando serviva' },
   { id: 'breath', icon: '🌬️', title: 'Respiro profondo', desc: '3 pause respiro completate' },
   { id: 'proposer', icon: '🤝', title: 'Negoziatore', desc: 'Hai proposto un premio alla squadra' },
+  { id: 'summoner', icon: '✨', title: 'Evocatore', desc: 'Hai evocato un Guardiano contro il mostro' },
+  { id: 'guardian', icon: '🛡️', title: 'Guardiano della luce', desc: 'Hai risposto a un\'evocazione' },
 ];
 
 export function computeBadges(c) {
-  // c: { done, onTime, streak, calmedWeeks, helpCount, breathCount, proposals }
+  // c: { done, onTime, streak, calmedWeeks, helpCount, breathCount, proposals, summons, guarded }
   const got = new Set();
   if (c.done >= 1) got.add('first');
   if (c.done >= 10) got.add('ten');
@@ -128,6 +130,8 @@ export function computeBadges(c) {
   if (c.helpCount >= 1) got.add('help');
   if (c.breathCount >= 3) got.add('breath');
   if (c.proposals >= 1) got.add('proposer');
+  if (c.summons >= 1) got.add('summoner');
+  if (c.guarded >= 1) got.add('guardian');
   return BADGES.map((b) => ({ ...b, unlocked: got.has(b.id) }));
 }
 

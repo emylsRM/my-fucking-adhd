@@ -1,8 +1,8 @@
-# Le scelte di DayQuest e le fonti da cui vengono
+# Le scelte di My F*cking ADHD e le fonti da cui vengono
 
 Questo documento spiega quali indicazioni delle linee guida e della ricerca sull'ADHD in età evolutiva sono state tradotte in funzioni dell'app, e cosa è stato evitato di proposito. La stessa guida, in forma breve, è nella scheda **📖 Guida** dell'area genitori.
 
-> DayQuest non è un trattamento. Le linee guida raccomandano un percorso multimodale, adattato all'età e guidato da professionisti. Usate l'app *dentro* quel percorso e condividetela con chi segue vostro figlio.
+> My F*cking ADHD non è un trattamento. Le linee guida raccomandano un percorso multimodale, adattato all'età e guidato da professionisti. Usate l'app *dentro* quel percorso e condividetela con chi segue vostro figlio.
 
 ## Principi
 
@@ -61,11 +61,23 @@ La richiesta era un grafico di quante volte i genitori devono intervenire, e un 
 
 L'intervento non si registra da solo: lo segna il genitore con "🗣️ Gliel'ho ricordato io". Quando i promemoria finiscono, l'app non dà automaticamente forza al mostro, perché non sa se poi qualcuno è intervenuto davvero.
 
+## Guardiani, WhatsApp e foto
+
+La richiesta era poter chiamare in aiuto anche i fratelli (o altri membri), come un incantesimo contro il mostro, e mandare aiuti e risultati su WhatsApp con una foto. L'idea è in linea con i principi 4 e 7: allarga la squadra e rende più facile chiedere aiuto. Per non trasformarla in una nuova forma di sorveglianza:
+
+1. **L'incantesimo lo lancia il ragazzo.** È lui a scegliere chi evocare (un genitore o un Guardiano). Nessuno può "evocarsi" da solo o assegnargli un Guardiano.
+2. **Il Guardiano aiuta, non controlla.** Non convalida le missioni, non vede grafici né interventi, e non riceve i promemoria del ragazzo. Può rispondere «Ora non posso» senza conseguenze: in quel caso la richiesta passa ai genitori.
+3. **Aiutare vale per tutti.** Se il Guardiano risponde «Arrivo!» il mostro cala di 4 punti; quando la missione viene confermata il Guardiano riceve 10 XP e 5 gemme. Chi chiede aiuto non perde nulla.
+4. **Le foto sono facoltative e le sceglie il ragazzo.** Servono a mostrare dove si è bloccato o a far vedere prima una missione finita; i genitori non possono chiederle come prova. Prima dell'invio l'app riduce l'immagine e toglie i metadati (posizione GPS inclusa); sul server la foto si cancella dopo 7 giorni.
+5. **WhatsApp passa dal telefono.** L'app non legge né invia messaggi da sola: apre WhatsApp con il testo già scritto (e, se c'è, la foto) e l'invio lo fa la persona.
+
+Il nome dell'incantesimo, *Adesto, Custos!* ("Vieni, custode!"), è originale: richiama l'idea del Patronus senza usare marchi o termini di Harry Potter, che non si possono usare in un'app pubblicata.
+
 ## Cosa è stato evitato di proposito
 
 - Punti tolti, "vite" perse, serie azzerate da un solo giorno storto (c'è lo scudo settimanale).
 - Classifiche che mettono il ragazzo contro estranei: la competizione è solo in famiglia e anche i genitori giocano.
-- Monitoraggio dell'umore all'insaputa del ragazzo, geolocalizzazione, foto "di prova".
+- Monitoraggio dell'umore all'insaputa del ragazzo, geolocalizzazione, foto pretese "come prova" (la foto c'è, ma è sempre una scelta del ragazzo).
 - Testi colpevolizzanti, etichette ("pigro", "disordinato"), conti alla rovescia minacciosi.
 
 ## Da rivedere con il terapeuta
@@ -74,6 +86,7 @@ L'intervento non si registra da solo: lo segna il genitore con "🗣️ Gliel'ho
 - Quali missioni meritano Alexa e quali bastano sul telefono.
 - Se e quando usare la modalità rigorosa.
 - Come gestire i premi rimandati e gli accordi scritti (contratti genitore–ragazzo).
+- Il ruolo dei fratelli come Guardiani: va bene per loro? Rischiano di sentirsi responsabili del fratello? Meglio stabilire insieme quando possono dire di no.
 
 ## Link
 

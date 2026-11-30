@@ -341,3 +341,9 @@ table.data th:first-child, table.data td:first-child { text-align: left; }
 .btn.google svg { width: 20px; height: 20px; }
 .logo span { display: block; font-size: .5em; letter-spacing: .02em; color: var(--muted); font-weight: 800; }
 .logo { line-height: 1.05; }
+
+/* ---------- Foto e Guardiani ---------- */
+img.thumb { display: block; width: 100%; max-height: 240px; object-fit: cover; border-radius: 16px; margin: .7rem 0 .2rem; background: rgba(255, 255, 255, .05); min-height: 60px; }
+img.thumb.gone { display: none; }
+.card.summon { border: 1px solid rgba(255, 184, 77, .45); box-shadow: 0 0 0 1px rgba(255, 184, 77, .15), 0 10px 40px rgba(255, 184, 77, .12); }
+a.btn { text-decoration: none; }

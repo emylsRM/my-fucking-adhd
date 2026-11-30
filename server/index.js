@@ -6,6 +6,7 @@ import { loadSession, csrfGuard, cleanupSessions, cors } from './auth.js';
 import { api, setupState } from './routes.js';
 import { tick } from './engine.js';
 import { db } from './db.js';
+import { cleanupPhotos } from './photos.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT || 8080);
@@ -18,7 +19,7 @@ app.set('trust proxy', process.env.TRUST_PROXY || 'loopback, uniquelocal');
 app.use((_req, res, next) => {
   res.set({
     // accounts.google.com serve solo al pulsante "Accedi con Google" (Google Identity Services).
-    'Content-Security-Policy': "default-src 'self'; img-src 'self' data: https://*.googleusercontent.com; " +
+    'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob: https://*.googleusercontent.com; " +
       "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; " +
       "script-src 'self' https://accounts.google.com/gsi/client; frame-src https://accounts.google.com/gsi/; " +
       "connect-src 'self' https://accounts.google.com/gsi/; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
@@ -30,6 +31,8 @@ app.use((_req, res, next) => {
   next();
 });
 
+// Le foto arrivano in JSON (data URL): limite più alto solo su quell'endpoint.
+app.post(/^\/api\/runs\/\d+\/photo$/, express.json({ limit: '4mb' }));
 app.use('/api', cors, express.json({ limit: '32kb' }), loadSession, csrfGuard, api);
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Endpoint inesistente' }));
 
@@ -61,4 +64,6 @@ app.listen(PORT, () => {
 const TICK_MS = Number(process.env.TICK_MS || 20_000);
 setInterval(() => tick(), TICK_MS);
 setInterval(cleanupSessions, 6 * 3600_000);
+setInterval(() => cleanupPhotos(), 3600_000);
+cleanupPhotos();
 tick();

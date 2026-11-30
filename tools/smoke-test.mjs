@@ -157,6 +157,50 @@ console.log('Fine giornata e mostro');
   pass('mostro ridotto a zero: forziere +25 gemme');
 }
 
+console.log('Guardiani e foto');
+{
+  const { MONSTER } = await import('../shared/game.js');
+  const { savePhoto, photoFile, cleanupPhotos } = await import('../server/photos.js');
+  const helper = Number(ins.run('Marco', 'helper', hashPin('5678'), now0).lastInsertRowid);
+  db.prepare('UPDATE members SET guardian = 1 WHERE id = ?').run(helper);
+  const H = db.prepare('SELECT * FROM members WHERE id = ?').get(helper);
+  setSetting('monster_sp', 50);
+  const { id, due } = newRun('Evocazione', 6);
+  await E.tick(due);
+  await assert.rejects(() => E.askHelp(run(id), K, kid), /Guardiano/);
+  const { summonId } = await E.askHelp(run(id), K, helper);
+  assert.equal(run(id).status, 'help');
+  assert.equal(inbox(helper, 'summon'), 1);
+  pass('il ragazzo evoca un Guardiano: promemoria in pausa, il Guardiano riceve la chiamata');
+  await assert.rejects(() => E.answerSummon(summonId, P, true), /non è per te/);
+  const m = await E.answerSummon(summonId, H, true);
+  assert.equal(m.after, 50 + MONSTER.spell);
+  assert.equal(inbox(kid, 'spell'), 1);
+  pass('"Arrivo!": l\'incantesimo rimpicciolisce il mostro');
+  const xpH = H.xp;
+  await E.claim(run(id), K);
+  await E.validate(run(id), P);
+  assert.equal(db.prepare('SELECT xp FROM members WHERE id = ?').get(helper).xp, xpH + 10);
+  pass('missione completata: anche il Guardiano guadagna XP');
+  const b2 = newRun('Rifiuto', 6);
+  await E.tick(b2.due);
+  const s2 = await E.askHelp(run(b2.id), K, helper);
+  const helpBefore = inbox(parent, 'help');
+  await E.answerSummon(s2.summonId, H, false);
+  assert.equal(inbox(parent, 'help'), helpBefore + 1);
+  pass('"Ora non posso": l\'aiuto passa ai genitori');
+  const png = 'data:image/png;base64,' + Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]).toString('base64');
+  const name = savePhoto(run(b2.id), png);
+  assert.ok(photoFile(name));
+  assert.throws(() => savePhoto(run(b2.id), 'data:image/png;base64,' + Buffer.from('<svg onload=alert(1)>').toString('base64')), /Formato/);
+  assert.equal(photoFile('../../etc/passwd'), null);
+  pass('foto: solo immagini vere, nessun percorso arbitrario');
+  db.prepare('UPDATE runs SET photo_at = ? WHERE id = ?').run(Date.now() - 30 * 86_400_000, b2.id);
+  assert.equal(cleanupPhotos(), 1);
+  assert.equal(photoFile(name), null);
+  pass('foto cancellate automaticamente dopo i giorni previsti');
+}
+
 console.log(`\n${ok} controlli superati ✅`);
 fs.rmSync(process.env.DATA_DIR, { recursive: true, force: true });
 process.exit(0);

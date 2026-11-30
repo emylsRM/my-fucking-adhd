@@ -46,7 +46,15 @@ export const api = {
   claim: (id) => post(`/runs/${id}/claim`),
   step: (id, index, done) => post(`/runs/${id}/step`, { index, done }),
   snooze: (id) => post(`/runs/${id}/snooze`),
-  help: (id) => post(`/runs/${id}/help`),
+  help: (id, guardianId) => post(`/runs/${id}/help`, guardianId ? { guardian_id: guardianId } : {}),
+  photo: (id, data) => post(`/runs/${id}/photo`, { data }),
+  answerSummon: (id, answer) => post(`/summons/${id}/${answer}`),
+  async photoBlob(name) {
+    const headers = IS_NATIVE && CONFIG.token ? { Authorization: `Bearer ${CONFIG.token}`, 'X-DQ-Client': 'native' } : {};
+    const res = await fetch(`${CONFIG.serverUrl}/api/photos/${encodeURIComponent(name)}`, { headers, credentials: IS_NATIVE ? 'omit' : 'same-origin' });
+    if (!res.ok) throw new Error('Foto non disponibile');
+    return res.blob();
+  },
   validate: (id, praise) => post(`/runs/${id}/validate`, { praise }),
   reject: (id, note) => post(`/runs/${id}/reject`, { note }),
   resume: (id) => post(`/runs/${id}/resume`),

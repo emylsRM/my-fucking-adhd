@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS settings (
 CREATE TABLE IF NOT EXISTS members (
   id           INTEGER PRIMARY KEY,
   name         TEXT NOT NULL,
-  role         TEXT NOT NULL CHECK (role IN ('parent','child')),
+  role         TEXT NOT NULL CHECK (role IN ('parent','child','helper')),
   avatar       TEXT NOT NULL DEFAULT '🦊',
   color        TEXT NOT NULL DEFAULT '#8b7bff',
   pin_hash     TEXT NOT NULL,
@@ -175,6 +175,17 @@ CREATE TABLE IF NOT EXISTS monster_log (
   created_at INTEGER NOT NULL
 );
 
+-- Evocazioni dei Guardiani (fratelli, nonni...) chiamati in aiuto.
+CREATE TABLE IF NOT EXISTS summons (
+  id          INTEGER PRIMARY KEY,
+  run_id      INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+  from_id     INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  guardian_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  status      TEXT NOT NULL DEFAULT 'pending',   -- pending | accepted | declined | expired
+  created_at  INTEGER NOT NULL,
+  answered_at INTEGER
+);
+
 -- Token Firebase Cloud Messaging dei telefoni con l'app Android.
 CREATE TABLE IF NOT EXISTS fcm_tokens (
   id         INTEGER PRIMARY KEY,
@@ -189,7 +200,23 @@ function addColumn(table, column, def) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
   if (!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${def}`);
 }
+// Ruolo "helper" (Guardiano): i database creati prima lo rifiutano nel CHECK, quindi
+// la tabella membri viene ricreata una volta sola con il vincolo aggiornato.
+const membersSql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'members'").get()?.sql || '';
+if (!membersSql.includes("'helper'")) {
+  db.pragma('foreign_keys = OFF');
+  db.transaction(() => {
+    db.exec(membersSql.replace('CREATE TABLE members', 'CREATE TABLE members_new')
+      .replace("CHECK (role IN ('parent','child'))", "CHECK (role IN ('parent','child','helper'))"));
+    db.exec('INSERT INTO members_new SELECT * FROM members; DROP TABLE members; ALTER TABLE members_new RENAME TO members;');
+  })();
+  db.pragma('foreign_keys = ON');
+}
 addColumn('members', 'google_email', 'TEXT');
+addColumn('members', 'guardian', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('members', 'phone', 'TEXT');
+addColumn('runs', 'photo', 'TEXT');
+addColumn('runs', 'photo_at', 'INTEGER');
 addColumn('members', 'google_device', 'TEXT');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS members_google_email ON members(google_email) WHERE google_email IS NOT NULL');
 
@@ -213,6 +240,7 @@ export const DEFAULT_SETTINGS = {
   alexa_language: 'it-IT',
   alexa_parent_on_claim: '0',     // annuncia anche sugli speaker del genitore
   monster_name: 'Grumpo',
+  photo_days: '7',                // le foto delle missioni si cancellano da sole dopo N giorni
 };
 
 export function getSetting(key) {

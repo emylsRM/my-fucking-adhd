@@ -1,7 +1,8 @@
 // Area genitori: Plancia, Missioni, Premi, Famiglia (impostazioni), Guida.
 import { html, toast, openModal, closeModal, ago, daysLabel, DAYS_ORDER, DAYS_SHORT, AVATARS, QUEST_ICONS, REWARD_ICONS, $, $$ } from './ui.js';
 import { api, IS_DEMO } from './api.js';
-import { pickCurrent, runNowCard, timeline, validateCard, monsterCard, pushBanner, moodEmoji, leaderboard } from './components.js';
+import { pickCurrent, runNowCard, timeline, validateCard, monsterCard, pushBanner, moodEmoji, leaderboard, photoImg } from './components.js';
+import { waLink } from './share.js';
 import { ENCOURAGE_CHIPS, REJECT_CHIPS } from '../../shared/messages.js';
 import { GUIDE } from './guide.js';
 
@@ -39,7 +40,10 @@ function board(S) {
     ${p.help.length ? html`<div class="section-title"><h2>Chiede una mano 🙋</h2></div>
       ${p.help.map((r) => html`<div class="card"><div class="row"><div class="avatar sm" style="--c:${r.assignee.color}">${r.assignee.avatar}</div>
         <div class="grow"><h3>${r.icon} ${r.title}</h3><div class="tiny muted">${r.assignee.name} ha chiesto aiuto: i promemoria sono in pausa.</div></div></div>
-        <div class="bubble small">Suggerimento: avvicinati, fate insieme il primo passo, poi lascia che finisca da solo.</div>
+        ${r.summon ? html`<div class="bubble small">✨ Ha evocato ${r.summon.guardian_avatar} ${r.summon.guardian_name}: ${{ pending: 'in attesa di risposta', accepted: 'sta arrivando 🛡️', declined: 'non può, tocca a voi', expired: 'nessuna risposta' }[r.summon.status]}.</div>`
+          : html`<div class="bubble small">Suggerimento: avvicinati, fate insieme il primo passo, poi lascia che finisca da solo.</div>`}
+        ${photoImg(r.photo)}
+        ${r.assignee.phone ? html`<a class="btn block ghost" href="${waLink(r.assignee.phone, `Arrivo! Facciamo insieme il primo passo di «${r.title}» 🤝`)}" target="_blank" rel="noopener">💬 Rispondi su WhatsApp</a>` : ''}
         <div class="btn-row"><button class="btn go" data-act="resume" data-id="${r.id}">🤝 Fatto, riprendi</button>
         <button class="btn" data-act="excuse" data-id="${r.id}">💤 Giustifica oggi</button></div></div>`)}` : ''}
 
@@ -236,7 +240,7 @@ function family(S) {
     <div class="row" style="margin-bottom:.8rem"><h1 class="grow">Famiglia</h1><button class="btn sm" data-act="tab" data-tab="guide">📖 Guida</button></div>
     <div class="section-title"><h2>Membri</h2><button class="btn sm" data-act="member-new">＋ Aggiungi</button></div>
     <div class="card">${d.members.map((m) => html`<div class="tl"><div class="avatar sm" style="--c:${m.color}">${m.avatar}</div>
-      <span class="grow"><b>${m.name}</b><div class="tiny muted">${m.role === 'parent' ? `Genitore${m.plays ? ' · gioca' : ''}` : 'Ragazzo'} · Liv. ${m.level.level}${m.google_email ? ' · G' : ''}${m.alexa_device ? ' · 🔊 Alexa' : ''}${m.google_device ? ' · 🔊 Google' : ''}</div></span>
+      <span class="grow"><b>${m.name}</b><div class="tiny muted">${{ parent: `Genitore${m.plays ? ' · gioca' : ''}`, child: 'Ragazzo', helper: 'Guardiano' }[m.role]}${m.guardian && m.role !== 'helper' ? ' · 🛡️ Guardiano' : ''}${m.phone ? ' · 💬' : ''} · Liv. ${m.level.level}${m.google_email ? ' · G' : ''}${m.alexa_device ? ' · 🔊 Alexa' : ''}${m.google_device ? ' · 🔊 Google' : ''}</div></span>
       <button class="icon-btn" data-act="member-edit" data-id="${m.id}" aria-label="Modifica">✏️</button></div>`)}</div>
 
     <form data-form="settings" class="stack">
@@ -301,12 +305,20 @@ function memberForm(m) {
   const v = m || { name: '', role: 'child', avatar: AVATARS[1], plays: true, alexa_device: '' };
   return html`<form data-form="member" class="stack">
     ${v.id ? html`<input type="hidden" name="id" value="${v.id}">` : ''}
-    ${v.id ? '' : html`<div class="field"><label class="f">Ruolo</label><select class="input" name="role"><option value="child">Ragazzo/a</option><option value="parent">Genitore</option></select></div>`}
+    ${v.id ? '' : html`<div class="field"><label class="f">Ruolo</label><select class="input" name="role">
+      <option value="child">Ragazzo/a (ha le sue missioni)</option>
+      <option value="helper">Guardiano (fratello, sorella, nonna… evocabile in aiuto)</option>
+      <option value="parent">Genitore</option></select>
+      <div class="tiny muted" style="margin-top:.3rem">Un Guardiano entra con un PIN, riceve le evocazioni e guadagna XP quando aiuta.</div></div>`}
     <div class="field"><label class="f" for="mn2">Nome</label><input id="mn2" class="input" name="name" maxlength="30" required value="${v.name}"></div>
     <div class="field"><label class="f">Avatar</label><div class="emoji-grid">${AVATARS.map((e) => html`<button type="button" class="${e === v.avatar ? 'on' : ''}" data-act="pick-emoji" data-v="${e}">${e}</button>`)}</div>
       <input type="hidden" name="avatar" value="${v.avatar}"></div>
     <div class="field"><label class="f" for="mp">${v.id ? 'Nuovo PIN / password (lascia vuoto per non cambiare)' : 'PIN (ragazzo: 4–8 cifre) / password (genitore: 6+ caratteri)'}</label>
       <input id="mp" class="input" name="pin" type="password" autocomplete="new-password" ${v.id ? '' : 'required'}></div>
+    <div class="field"><label class="f" for="ph">Numero WhatsApp (facoltativo)</label><input id="ph" class="input" name="phone" type="tel" autocomplete="off" value="${v.phone || ''}" placeholder="+39 333 1234567">
+      <div class="tiny muted" style="margin-top:.3rem">Serve per aprire la chat giusta quando qualcuno chiede aiuto o manda un risultato. Resta solo sul vostro server.</div></div>
+    ${v.role !== 'helper' ? html`<label class="switch"><span><b>Può essere evocato come Guardiano</b><div class="small muted">Per esempio un fratello che ha anche le sue missioni</div></span>
+      <input type="checkbox" name="guardian" ${v.guardian ? 'checked' : ''}></label>` : ''}
     <div class="field"><label class="f" for="ge">Account Google per l'accesso</label><input id="ge" class="input" name="google_email" type="email" autocomplete="off" value="${v.google_email || ''}" placeholder="nome@gmail.com">
       <div class="tiny muted" style="margin-top:.3rem">Solo gli account indicati qui possono entrare con "Accedi con Google".</div></div>
     <div class="field"><label class="f" for="ad">Speaker Alexa</label><input id="ad" class="input" name="alexa_device" value="${v.alexa_device || ''}" placeholder="Es. cameretta-leo">
@@ -422,7 +434,8 @@ export function parentActions(on, ctx) {
     ctx.refresh();
   });
   on('form:member', async (f) => {
-    const body = { name: f.name, avatar: f.avatar, alexa_device: f.alexa_device, google_device: f.google_device, google_email: f.google_email, plays: f.plays === 'on' };
+    const body = { name: f.name, avatar: f.avatar, alexa_device: f.alexa_device, google_device: f.google_device, google_email: f.google_email,
+      phone: f.phone, guardian: f.guardian === 'on', plays: f.plays === 'on' };
     if (f.pin) body.pin = f.pin;
     if (f.id) await api.updateMember(f.id, body);
     else await api.addMember({ ...body, role: f.role });

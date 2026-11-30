@@ -3,7 +3,7 @@ import { html, toast, openModal, closeModal, sound, REWARD_ICONS, $ } from './ui
 import { api } from './api.js';
 import {
   playerHeader, monsterCard, pickCurrent, runNowCard, nextUpCard, timeline, validateCard,
-  leaderboard, badgesGrid, praiseCards, pushBanner,
+  leaderboard, badgesGrid, praiseCards, pushBanner, summonCard,
 } from './components.js';
 import { MOODS } from '../../shared/game.js';
 import { CALM_TIPS, ENCOURAGE_CHIPS } from '../../shared/messages.js';
@@ -23,19 +23,24 @@ const greeting = () => {
 function home(S) {
   const d = S.data;
   const cur = pickCurrent(d.runs);
+  const helperOnly = d.me.role === 'helper' && !d.runs.length;
+  const summon = cur ? d.mySummons.find((x) => x.run_id === cur.id) : null;
   return html`
     ${pushBanner(S)}
-    ${playerHeader(d.me, greeting())}
+    ${playerHeader(d.me, d.me.role === 'helper' ? 'Guardiano della squadra 🛡️' : greeting())}
+    ${d.summonsForMe.length ? html`<div class="section-title"><h2>Sei stato evocato ✨</h2></div>${d.summonsForMe.map(summonCard)}` : ''}
     ${praiseCards(d.praises)}
-    <div class="section-title"><h2>${cur ? 'Adesso' : 'Prossimamente'}</h2></div>
-    ${cur ? runNowCard(cur) : nextUpCard(d.runs)}
+    ${helperOnly ? html`<div class="card"><div class="row"><span style="font-size:2.2rem">🛡️</span><div class="grow">
+        <h2>Sei un Guardiano</h2><div class="small muted">Quando qualcuno è bloccato può evocarti con l'incantesimo <b>Adesto, Custos!</b>: ti arriva una notifica qui. Ogni volta che rispondi, il mostro dello stress si rimpicciolisce e guadagni XP.</div></div></div></div>`
+      : html`<div class="section-title"><h2>${cur ? 'Adesso' : 'Prossimamente'}</h2></div>
+    ${cur ? runNowCard(cur, { summon }) : nextUpCard(d.runs)}`}
     ${d.toValidate.length ? html`<div class="section-title"><h2>Tocca a te confermare 🤝</h2></div>
       <div class="small muted" style="margin:-.3rem 0 .6rem">Anche i grandi fanno missioni: dai tu l'ok!</div>
       ${d.toValidate.map(validateCard)}` : ''}
     <div class="section-title"><h2>La squadra contro lo stress</h2></div>
     ${monsterCard(d.monster, { autonomyWeek: d.autonomyWeek })}
-    <div class="section-title"><h2>La tua giornata</h2><span class="small muted">${d.runs.filter((r) => r.status === 'done').length}/${d.runs.length}</span></div>
-    <div class="card">${timeline(d.runs)}</div>`;
+    ${helperOnly ? '' : html`<div class="section-title"><h2>La tua giornata</h2><span class="small muted">${d.runs.filter((r) => r.status === 'done').length}/${d.runs.length}</span></div>
+    <div class="card">${timeline(d.runs)}</div>`}`;
 }
 
 function team(S) {
@@ -57,6 +62,11 @@ function team(S) {
     ${parents.length ? html`<div class="section-title"><h2>Manda un messaggio 💌</h2></div>
       <div class="card"><div class="small muted">Anche tu puoi incoraggiare la tua squadra.</div>
       <div class="btn-row" style="margin-top:.6rem">${parents.map((p) => html`<button class="btn" data-act="write-praise" data-id="${p.id}" data-name="${p.name}">${p.avatar} A ${p.name}</button>`)}</div></div>` : ''}
+    ${d.guardians.length ? html`<div class="section-title"><h2>I tuoi Guardiani 🛡️</h2></div>
+      <div class="card"><div class="small muted">Quando sei bloccato, da «Mi serve una mano» puoi evocarli con <b>Adesto, Custos!</b></div>
+      <div class="row wrap" style="margin-top:.6rem">${d.guardians.map((g) => html`<span class="chip"><span>${g.avatar}</span>${g.name}</span>`)}</div></div>` : ''}
+    <div class="section-title"><h2>Condividi i progressi</h2></div>
+    <button class="btn block" data-act="share-week">💬 Racconta la settimana su WhatsApp</button>
     <div class="section-title"><h2>Profilo</h2></div>
     <button class="btn block ghost" data-act="logout">🔁 Cambia profilo</button>`;
 }

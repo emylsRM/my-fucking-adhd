@@ -68,6 +68,33 @@ export function helpForParent(v) {
   };
 }
 
+// ---------- Guardiani ----------
+export const SPELL = 'Adesto, Custos!';
+
+export function summonForGuardian(v) {
+  return {
+    title: `✨ ${v.name} ti evoca!`,
+    body: fill(`«${SPELL}» {name} chiede il tuo aiuto con «{title}» {icon}. Tocca «Arrivo!» per rispondere.`, v),
+    speech: fill('{guardian}, {name} ti evoca come Guardiano per la missione {title}.', v),
+  };
+}
+
+export function summonInfoForParent(v) {
+  return { title: `✨ ${v.name} ha evocato ${v.guardian}`, body: fill('Per «{title}» ha chiamato {guardian}. Se non risponde, ti avviso.', v) };
+}
+
+export function guardianComingForChild(v) {
+  return { title: `🛡️ ${v.guardian} sta arrivando!`, body: fill('L\'incantesimo ha funzionato: {monster} si rimpicciolisce. Intanto respira, non sei solo.', v) };
+}
+
+export function guardianBusyForChild(v) {
+  return { title: `${v.guardian} ora non può`, body: 'Prova con un altro Guardiano, oppure ho già avvisato mamma e papà 🙋' };
+}
+
+export function guardianThanks(v) {
+  return { title: `✨ Il tuo aiuto ha funzionato! +${v.xp} XP`, body: fill('{name} ha completato «{title}» grazie a te. Sei un vero Guardiano 🛡️', v) };
+}
+
 export function validatedForChild(v) {
   const extra = v.bonuses?.length ? ` (${v.bonuses.join(', ')})` : '';
   return {

@@ -21,8 +21,9 @@ const id = () => nextId++;
 function fresh() {
   const now = Date.now();
   const members = [
-    { id: 1, name: 'Papà', role: 'parent', avatar: '🦉', color: '#ffb84d', pin: 'demo123', xp: 180, gems: 40, plays: 1, share_mood: 0, alexa_device: 'cucina', google_device: 'media_player.nest_cucina', google_email: 'papa@example.com' },
-    { id: 2, name: 'Leo', role: 'child', avatar: '🦊', color: '#8b7bff', pin: '1234', xp: 230, gems: 14, plays: 1, share_mood: 1, alexa_device: 'cameretta-leo' },
+    { id: 1, name: 'Papà', role: 'parent', avatar: '🦉', color: '#ffb84d', pin: 'demo123', xp: 180, gems: 40, plays: 1, share_mood: 0, alexa_device: 'cucina', google_device: 'media_player.nest_cucina', google_email: 'papa@example.com', guardian: 0, phone: '+447700900456' },
+    { id: 2, name: 'Leo', role: 'child', avatar: '🦊', color: '#8b7bff', pin: '1234', xp: 230, gems: 14, plays: 1, share_mood: 1, alexa_device: 'cameretta-leo', guardian: 0, phone: '' },
+    { id: 3, name: 'Marco', role: 'helper', avatar: '🐺', color: '#2fd3b5', pin: '1234', xp: 40, gems: 5, plays: 0, share_mood: 0, guardian: 1, phone: '+447700900123' },
   ];
   let qid = 1;
   const quests = [
@@ -49,7 +50,7 @@ function fresh() {
     redemptions: [{ id: id(), reward_id: rewards[0].id, member_id: 2, cost: rewards[0].cost, status: 'pending', created_at: now - 20 * MIN }],
     praises: [{ id: id(), from_id: 1, to_id: 2, text: 'Stamattina sei uscito puntualissimo, grande! ⭐', seen: 0, created_at: now - 3 * 60 * MIN }],
     moods: [{ member_id: 2, mood: 2, shared: 1, created_at: now - 2 * 60 * MIN }],
-    inbox: [], seen: { 1: 0, 2: 0 }, settings: { ...DEFAULT_DEMO_SETTINGS },
+    inbox: [], seen: { 1: 0, 2: 0, 3: 0 }, summons: [], photos: {}, settings: { ...DEFAULT_DEMO_SETTINGS },
     base: { weekXp: { 1: 160, 2: 310 }, streak: { 1: 2, 2: 4 } },
     sp: 58, interventions: [],
     // Storico finto degli ultimi 13 giorni: meno interventi col passare dei giorni.
@@ -60,7 +61,7 @@ function fresh() {
       return { day: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, autonomy: au, helped: Math.min(iv, 2), interventions: iv, planned: 5,
         sp: [96, 92, 95, 90, 86, 80, 82, 76, 72, 74, 66, 64, 60][i] };
     }),
-    counts: { help: { 2: 1 }, breathe: { 2: 1 } }, calmed: false, alexaCount: 37,
+    counts: { help: { 2: 1 }, breathe: { 2: 1 }, summons: { 2: 1 }, guarded: { 3: 1 } }, calmed: false, alexaCount: 37,
   };
 }
 fresh();
@@ -73,7 +74,7 @@ const parentOnly = () => { if (me().role !== 'parent') throw err(403, 'Area rise
 
 function notify(mid, n) { D.inbox.push({ id: id(), member_id: mid, read: 0, created_at: Date.now(), ...n }); }
 function vars(r, extra = {}) { const q = quest(r.quest_id); return { title: q.title, icon: q.icon, name: member(r.assignee_id).name, monster: D.settings.monster_name, ...extra }; }
-function canValidate(v, r) { if (!v || v.id === r.assignee_id) return false; return v.role === 'parent' || member(r.assignee_id).role === 'parent'; }
+function canValidate(v, r) { if (!v || v.id === r.assignee_id) return false; return v.role === 'parent' || (member(r.assignee_id).role === 'parent' && v.role === 'child'); }
 
 function runDto(r) {
   const q = quest(r.quest_id);
@@ -86,7 +87,21 @@ function runDto(r) {
 const todayXp = (mid) => D.runs.filter((r) => r.assignee_id === mid && r.status === 'done').reduce((s, r) => s + r.xp_awarded, 0);
 const stats = (m) => ({ weekXp: (D.base.weekXp[m.id] || 0) + todayXp(m.id), streak: D.base.streak[m.id] || 0, shieldsUsed: 0 });
 const pub = (m, full) => ({ id: m.id, name: m.name, role: m.role, avatar: m.avatar, color: m.color, plays: !!m.plays, xp: m.xp, gems: m.gems,
-  level: levelInfo(m.xp), ...(full ? { alexa_device: m.alexa_device || '', google_device: m.google_device || '', google_email: m.google_email || '', share_mood: !!m.share_mood } : {}) });
+  guardian: !!m.guardian, level: levelInfo(m.xp),
+  ...(full ? { alexa_device: m.alexa_device || '', google_device: m.google_device || '', google_email: m.google_email || '', share_mood: !!m.share_mood, phone: m.phone || '' } : {}) });
+const isGuardian = (m) => !!m && (m.role === 'helper' || !!m.guardian);
+const GUARDIAN_XP = 10;
+const GUARDIAN_GEMS = 5;
+function dataUrlToBlob(d) {
+  const [head, b64] = d.split(',');
+  const bin = atob(b64);
+  const u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return new Blob([u], { type: head.slice(5, head.indexOf(';')) });
+}
+function helpToParents(r) {
+  for (const p of D.members.filter((x) => x.role === 'parent' && x.id !== r.assignee_id)) notify(p.id, { kind: 'help', run_id: r.id, ...T.helpForParent(vars(r)) });
+}
 
 function monster() {
   const trend = D.history.slice(-6).map((h) => ({ day: h.day, sp: h.sp })).concat([{ day: todayKey(), sp: D.sp }]);
@@ -113,6 +128,12 @@ function approve(r, v, praise) {
   const lv = levelInfo(m.xp);
   if (lv.level > before) notify(m.id, { kind: 'levelup', ...T.levelUpText({ level: lv.level, levelTitle: lv.title }) });
   if (praise && v) D.praises.push({ id: id(), from_id: v.id, to_id: m.id, text: praise, seen: 0, created_at: Date.now() });
+  const acc = [...D.summons].reverse().find((x) => x.run_id === r.id && x.status === 'accepted');
+  if (acc && acc.guardian_id !== m.id) {
+    const g = member(acc.guardian_id);
+    g.xp += GUARDIAN_XP; g.gems += GUARDIAN_GEMS;
+    notify(g.id, { kind: 'guardian_thanks', run_id: r.id, ...T.guardianThanks({ ...vars(r), xp: GUARDIAN_XP }) });
+  }
   const helped = D.interventions.some((x) => x.run_id === r.id);
   monsterAdd(MONSTER.mission + (helped ? 0 : MONSTER.autonomy));
   return reward;
@@ -122,12 +143,13 @@ function badges(m) {
   const done = D.runs.filter((r) => r.assignee_id === m.id && r.status === 'done').length + (m.role === 'child' ? 24 : 9);
   return computeBadges({ done, onTime: m.role === 'child' ? 7 : 2, streak: D.base.streak[m.id], calmedWeeks: 2,
     helpCount: D.counts.help[m.id] || 0, breathCount: D.counts.breathe[m.id] || 0,
-    proposals: D.rewards.filter((w) => w.proposed_by === m.id).length });
+    proposals: D.rewards.filter((w) => w.proposed_by === m.id).length,
+    summons: D.counts.summons[m.id] || 0, guarded: D.counts.guarded[m.id] || 0 });
 }
 
 function state() {
   const m = me();
-  const players = D.members.filter((x) => x.role === 'child' || x.plays);
+  const players = D.members.filter((x) => x.role === 'child' || (x.plays && x.role !== 'helper'));
   const st = {
     today: todayKey(),
     me: { ...pub(m, true), ...stats(m) },
@@ -148,10 +170,20 @@ function state() {
       .map((x) => { const w = D.rewards.find((y) => y.id === x.reward_id); return { ...x, title: w.title, icon: w.icon }; }),
     inboxLast: Math.max(0, ...D.inbox.filter((n) => n.member_id === m.id).map((n) => n.id)),
     inboxSeen: D.seen[m.id] || 0,
+    guardians: D.members.filter((x) => x.id !== m.id && isGuardian(x))
+      .map((x) => ({ id: x.id, name: x.name, avatar: x.avatar, color: x.color, phone: x.phone || '' })),
+    summonsForMe: D.summons.filter((x) => x.guardian_id === m.id && ['pending', 'accepted'].includes(x.status) && runById(x.run_id).status === 'help')
+      .reverse().map((x) => { const f = member(x.from_id); return { ...x, from_name: f.name, from_avatar: f.avatar, from_phone: f.phone || '', run: runDto(runById(x.run_id)) }; }),
+    mySummons: D.summons.filter((x) => x.from_id === m.id).reverse()
+      .map((x) => { const g = member(x.guardian_id); return { id: x.id, run_id: x.run_id, status: x.status, created_at: x.created_at, guardian_name: g.name, guardian_avatar: g.avatar, guardian_phone: g.phone || '' }; }),
   };
   if (m.role === 'parent') {
     st.parent = {
-      help: D.runs.filter((r) => r.status === 'help').map(runDto),
+      help: D.runs.filter((r) => r.status === 'help').map((r) => {
+        const x = [...D.summons].reverse().find((y) => y.run_id === r.id);
+        const g = x && member(x.guardian_id);
+        return { ...runDto(r), summon: x ? { status: x.status, guardian_name: g.name, guardian_avatar: g.avatar } : null };
+      }),
       escalated: D.runs.filter((r) => r.status === 'active' && r.escalated).map(runDto),
       todayAll: [...D.runs].sort((a, b) => a.due_at - b.due_at).map(runDto),
       redemptions: D.redemptions.filter((x) => x.status === 'pending').map((x) => {
@@ -194,10 +226,53 @@ export const api = {
   }),
   step: (rid, i, done) => ok(() => { const r = runById(rid); const s = new Set(r.steps_done); done ? s.add(i) : s.delete(i); r.steps_done = [...s].sort(); }),
   snooze: (rid) => ok(() => { const r = runById(rid); if (r.snoozed) throw err(409, 'Hai già usato il rinvio per questa missione'); r.snoozed = true; }),
-  help: (rid) => ok(() => {
-    const r = runById(rid); r.status = 'help'; D.counts.help[r.assignee_id] = (D.counts.help[r.assignee_id] || 0) + 1;
-    for (const p of D.members.filter((x) => x.role === 'parent' && x.id !== r.assignee_id)) notify(p.id, { kind: 'help', run_id: r.id, ...T.helpForParent(vars(r)) });
+  help: (rid, guardianId) => ok(() => {
+    const r = runById(rid);
+    const canReask = r.status === 'help' && guardianId;
+    if (!['active', 'waiting'].includes(r.status) && !canReask) throw err(409, 'Questa missione non è aperta');
+    const g = guardianId ? member(guardianId) : null;
+    if (guardianId && (!isGuardian(g) || g.id === r.assignee_id)) throw err(400, 'Questo membro non è un Guardiano');
+    r.status = 'help';
+    D.counts.help[r.assignee_id] = (D.counts.help[r.assignee_id] || 0) + 1;
+    if (!g) { helpToParents(r); return undefined; }
+    D.summons.filter((x) => x.run_id === r.id && x.status === 'pending').forEach((x) => { x.status = 'expired'; });
+    const sid = id();
+    D.summons.push({ id: sid, run_id: r.id, from_id: r.assignee_id, guardian_id: g.id, status: 'pending', created_at: Date.now(), answered_at: null });
+    D.counts.summons[r.assignee_id] = (D.counts.summons[r.assignee_id] || 0) + 1;
+    const v = vars(r, { guardian: g.name });
+    notify(g.id, { kind: 'summon', run_id: r.id, ...T.summonForGuardian(v) });
+    for (const p of D.members.filter((x) => x.role === 'parent' && x.id !== r.assignee_id && x.id !== g.id)) notify(p.id, { kind: 'summon_info', run_id: r.id, ...T.summonInfoForParent(v) });
+    return { ok: true, summonId: sid };
   }),
+  answerSummon: (sid, answer) => ok(() => {
+    const s = D.summons.find((x) => x.id === Number(sid));
+    if (!s) throw err(404, 'Evocazione non trovata');
+    if (s.guardian_id !== D.cur) throw err(403, 'Questa evocazione non è per te');
+    if (s.status !== 'pending') throw err(409, 'Hai già risposto a questa evocazione');
+    const accept = answer === 'accept';
+    Object.assign(s, { status: accept ? 'accepted' : 'declined', answered_at: Date.now() });
+    const r = runById(s.run_id);
+    const v = vars(r, { guardian: me().name });
+    if (accept) {
+      D.counts.guarded[D.cur] = (D.counts.guarded[D.cur] || 0) + 1;
+      notify(s.from_id, { kind: 'spell', run_id: r.id, ...T.guardianComingForChild(v) });
+      return { ok: true, monster: monsterAdd(MONSTER.spell) };
+    }
+    notify(s.from_id, { kind: 'summon_declined', run_id: r.id, ...T.guardianBusyForChild(v) });
+    if (r.status === 'help') helpToParents(r);
+    return undefined;
+  }),
+  photo: (rid, data) => ok(() => {
+    const r = runById(rid);
+    const m = /^data:image\/(jpeg|png|webp);base64,/.exec(String(data || ''));
+    if (!m) throw err(400, 'Immagine non valida');
+    if (r.photo) delete D.photos[r.photo];
+    const name = `${Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')}.${m[1] === 'jpeg' ? 'jpg' : m[1]}`;
+    D.photos[name] = data;
+    Object.assign(r, { photo: name, photo_at: Date.now() });
+    return { ok: true, photo: name };
+  }),
+  photoBlob: async (name) => { await wait(); const d = D.photos[name]; if (!d) throw err(404, 'Foto scaduta'); return dataUrlToBlob(d); },
   validate: (rid, praise) => ok(() => {
     const r = runById(rid);
     if (r.status !== 'claimed') throw err(409, 'Questa missione non è in attesa di conferma');
@@ -287,8 +362,8 @@ export const api = {
   pushTest: () => ok(() => {}),
   fcmRegister: () => ok(() => {}),
 
-  addMember: (b) => ok(() => { parentOnly(); D.members.push({ id: id(), xp: 0, gems: 0, color: '#2fd3b5', share_mood: 0, ...b, plays: b.plays ? 1 : 0 }); }),
-  updateMember: (mid, b) => ok(() => { parentOnly(); const m = member(mid); Object.assign(m, { ...b, plays: b.plays ? 1 : 0 }); }),
+  addMember: (b) => ok(() => { parentOnly(); D.members.push({ id: id(), xp: 0, gems: 0, color: '#2fd3b5', share_mood: 0, ...b, plays: b.plays && b.role !== 'helper' ? 1 : 0, guardian: b.guardian ? 1 : 0 }); }),
+  updateMember: (mid, b) => ok(() => { parentOnly(); const m = member(mid); Object.assign(m, { ...b, plays: b.plays && b.role !== 'helper' ? 1 : 0, guardian: b.guardian ? 1 : 0 }); }),
   deleteMember: (mid) => ok(() => { parentOnly(); D.members = D.members.filter((m) => m.id !== Number(mid)); }),
   settings: () => ok(() => { parentOnly(); return { ...D.settings }; }),
   saveSettings: (s) => ok(() => { parentOnly(); Object.assign(D.settings, s, { alexa_token: '••••••' }); }),

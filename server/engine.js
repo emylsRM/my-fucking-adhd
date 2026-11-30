@@ -7,6 +7,8 @@ import { computeReward, levelInfo, monsterInfo, MONSTER } from '../shared/game.j
 import * as T from '../shared/messages.js';
 
 const PARENT_REMINDER_MAX = 6;
+const GUARDIAN_XP = 10;
+const GUARDIAN_GEMS = 5;
 const CHEST_GEMS = 25;
 
 const quest = (id) => db.prepare('SELECT * FROM quests WHERE id = ?').get(id);
@@ -39,6 +41,8 @@ export function ensureRuns(day = dayKey()) {
 export function rollover(today = dayKey()) {
   db.prepare(`UPDATE runs SET status = 'missed', next_nudge_at = NULL
               WHERE day < ? AND status IN ('waiting','active','help')`).run(today);
+  db.prepare(`UPDATE summons SET status = 'expired' WHERE status = 'pending'
+              AND run_id IN (SELECT id FROM runs WHERE day < ?)`).run(today);
   if (getSetting('auto_trust') === '1') {
     const pending = db.prepare(`SELECT * FROM runs WHERE day < ? AND status = 'claimed'`).all(today);
     for (const r of pending) approve(r, null, 'Convalidata automaticamente: ci fidiamo! 🤝');
@@ -138,7 +142,9 @@ export async function tick(now = Date.now()) {
 export function canValidate(validator, run) {
   if (!validator || validator.id === run.assignee_id) return false;
   const assignee = member(run.assignee_id);
-  return validator.role === 'parent' || assignee.role === 'parent';
+  // I genitori convalidano le missioni dei ragazzi; i ragazzi quelle dei genitori.
+  // I Guardiani (helper) aiutano ma non convalidano: niente notifiche di controllo per loro.
+  return validator.role === 'parent' || (assignee.role === 'parent' && validator.role === 'child');
 }
 
 function validatorsFor(run) {
@@ -194,6 +200,12 @@ function approve(run, validator, praise) {
   if (praise && validator) {
     db.prepare('INSERT INTO praises(from_id, to_id, text, created_at) VALUES (?, ?, ?, ?)').run(validator.id, run.assignee_id, praise, now);
   }
+  // Il Guardiano che ha risposto all'evocazione riceve la sua parte di gloria.
+  const g = db.prepare(`SELECT guardian_id FROM summons WHERE run_id = ? AND status = 'accepted' ORDER BY id DESC LIMIT 1`).get(run.id);
+  if (g && g.guardian_id !== run.assignee_id) {
+    db.prepare('UPDATE members SET xp = xp + ?, gems = gems + ? WHERE id = ?').run(GUARDIAN_XP, GUARDIAN_GEMS, g.guardian_id);
+    jobs.push(notify(g.guardian_id, { kind: 'guardian_thanks', runId: run.id, ...T.guardianThanks({ ...vars(run), xp: GUARDIAN_XP }) }));
+  }
   // Ogni missione rimpicciolisce il mostro; se fatta senza interventi, di più.
   const helped = db.prepare('SELECT COUNT(*) c FROM interventions WHERE run_id = ?').get(run.id).c > 0;
   jobs.push(monsterAdd(MONSTER.mission + (helped ? 0 : MONSTER.autonomy), helped ? 'mission' : 'autonomy', run.id));
@@ -225,14 +237,55 @@ export async function snooze(run, by) {
   logEvent(by.id, 'snooze', { run: run.id });
 }
 
-export async function askHelp(run, by) {
-  if (!['active', 'waiting'].includes(run.status)) throw httpError(409, 'Questa missione non è aperta');
-  db.prepare(`UPDATE runs SET status = 'help', next_nudge_at = NULL WHERE id = ?`).run(run.id);
-  logEvent(by.id, 'help', { run: run.id });
+// Chi può essere evocato come Guardiano: i membri "helper" e chi ha il flag guardiano.
+export function isGuardian(m) {
+  return !!m && (m.role === 'helper' || !!m.guardian);
+}
+
+async function helpToParents(run) {
   const t = T.helpForParent(vars(run));
   for (const p of parents()) if (p.id !== run.assignee_id) {
     await notify(p.id, { kind: 'help', runId: run.id, ...t, speech: getSetting('alexa_parent_on_claim') === '1' ? t.speech : null, urgent: true });
   }
+}
+
+// Richiesta di aiuto: ai genitori oppure a un Guardiano (evocazione).
+export async function askHelp(run, by, guardianId = null) {
+  const canReask = run.status === 'help' && guardianId;
+  if (!['active', 'waiting'].includes(run.status) && !canReask) throw httpError(409, 'Questa missione non è aperta');
+  const g = guardianId ? member(guardianId) : null;
+  if (guardianId && (!isGuardian(g) || g.id === run.assignee_id)) throw httpError(400, 'Questo membro non è un Guardiano');
+  db.prepare(`UPDATE runs SET status = 'help', next_nudge_at = NULL WHERE id = ?`).run(run.id);
+  logEvent(by.id, g ? 'summon' : 'help', { run: run.id, guardian: g?.id });
+  if (!g) return helpToParents(run);
+  db.prepare(`UPDATE summons SET status = 'expired' WHERE run_id = ? AND status = 'pending'`).run(run.id);
+  const id = Number(db.prepare('INSERT INTO summons(run_id, from_id, guardian_id, created_at) VALUES (?, ?, ?, ?)')
+    .run(run.id, run.assignee_id, g.id, Date.now()).lastInsertRowid);
+  const v = vars(run, { guardian: g.name });
+  await notify(g.id, { kind: 'summon', runId: run.id, ...T.summonForGuardian(v), urgent: true, requireInteraction: true });
+  for (const p of parents()) if (p.id !== run.assignee_id && p.id !== g.id) {
+    await notify(p.id, { kind: 'summon_info', runId: run.id, ...T.summonInfoForParent(v) });
+  }
+  return { summonId: id };
+}
+
+// Il Guardiano risponde: "Arrivo!" (incantesimo contro il mostro) oppure "Ora non posso".
+export async function answerSummon(summonId, by, accept) {
+  const s = db.prepare('SELECT * FROM summons WHERE id = ?').get(summonId);
+  if (!s) throw httpError(404, 'Evocazione non trovata');
+  if (s.guardian_id !== by.id) throw httpError(403, 'Questa evocazione non è per te');
+  if (s.status !== 'pending') throw httpError(409, 'Hai già risposto a questa evocazione');
+  const run = runById(s.run_id);
+  db.prepare('UPDATE summons SET status = ?, answered_at = ? WHERE id = ?').run(accept ? 'accepted' : 'declined', Date.now(), s.id);
+  const v = vars(run, { guardian: by.name });
+  if (accept) {
+    logEvent(by.id, 'guardian_accept', { run: run.id });
+    await notify(s.from_id, { kind: 'spell', runId: run.id, ...T.guardianComingForChild(v) });
+    return monsterAdd(MONSTER.spell, 'spell', run.id);
+  }
+  await notify(s.from_id, { kind: 'summon_declined', runId: run.id, ...T.guardianBusyForChild(v) });
+  if (run.status === 'help') await helpToParents(run);
+  return null;
 }
 
 export async function resume(run, by) {

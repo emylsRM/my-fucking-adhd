@@ -2,6 +2,7 @@
 import { api, IS_DEMO } from './api.js';
 import { CONFIG, IS_NATIVE, BUILD } from './config.js';
 import { drawCharts } from './charts.js';
+import { pickPhoto, shareWithPhoto, photoDataUrl, hydratePhotos, waLink } from './share.js';
 import { html, $, $$, toast, closeModal, modalOpen, celebrate, sound, AVATARS, openModal } from './ui.js';
 import { renderChild, childActions, CHILD_TABS } from './child.js';
 import { renderParent, parentActions, PARENT_TABS } from './parent.js';
@@ -112,10 +113,56 @@ on('snooze', async (ds) => {
   toast('Ok, 10 minuti in più ⏰', 'Il prossimo promemoria arriva tra 10 minuti.');
   await refresh();
 });
-on('help', async (ds) => {
-  await api.help(ds.id);
-  toast('Richiesta inviata 🙋', 'Chiedere aiuto è una mossa da campioni.');
+// Aiuto: ai genitori o a un Guardiano ("Adesto, Custos!"), con foto facoltativa.
+on('help', (ds) => {
+  const gs = S.data.guardians;
+  openModal('Chi chiami in aiuto?', html`<div class="stack">
+    <button class="btn block big" data-act="help-send" data-id="${ds.id}">👨‍👩‍👦 Mamma e papà</button>
+    ${gs.length ? html`<div class="small muted center">oppure evoca un Guardiano con l'incantesimo<br><b style="color:var(--amber)">✨ Adesto, Custos! ✨</b></div>
+      <div class="profiles">${gs.map((g) => html`<button class="profile" data-act="help-send" data-id="${ds.id}" data-g="${g.id}">
+        <span class="avatar" style="--c:${g.color}">${g.avatar}</span>${g.name}<span class="tiny muted">Guardiano</span></button>`)}</div>`
+      : html`<div class="tiny muted center">Ancora nessun Guardiano: mamma o papà possono aggiungere fratelli, nonni o amici fidati in «Famiglia».</div>`}
+    <label class="switch"><span><b>📸 Allega una foto</b><div class="small muted">Mostra dove sei bloccato (facoltativo)</div></span><input type="checkbox" id="help-photo"></label>
+  </div>`);
+});
+on('help-send', async (ds) => {
+  const withPhoto = document.getElementById('help-photo')?.checked;
+  if (withPhoto) {
+    // Se la foto non va, l'aiuto parte comunque: è la cosa più importante.
+    try { const d = await pickPhoto(); if (d) await api.photo(ds.id, d); } catch (e) { toast('Foto non inviata', e.message, { error: true }); }
+  }
+  await api.help(ds.id, ds.g ? Number(ds.g) : null);
+  closeModal();
+  const g = S.data.guardians.find((x) => x.id === Number(ds.g));
+  toast(g ? `✨ Adesto, Custos! ${g.name} è stato evocato` : 'Richiesta inviata 🙋', 'Chiedere aiuto è una mossa da campioni.');
   await refresh();
+});
+on('summon-answer', async (ds) => {
+  const r = await api.answerSummon(ds.id, ds.a);
+  if (ds.a === 'accept') celebrate({ icon: '🛡️', title: 'Incantesimo lanciato!', text: `Il mostro scende a ${r.monster.after} punti. Ora vai: qualcuno ti aspetta.` });
+  else toast('Ok, ho avvisato i genitori', 'Grazie per aver risposto.');
+  await refresh();
+});
+on('add-photo', async (ds) => {
+  const d = await pickPhoto();
+  if (!d) return;
+  await api.photo(ds.id, d);
+  sound.tick();
+  toast('Foto aggiunta 📸', 'Mamma e papà la vedono subito.');
+  await refresh();
+});
+on('share-claim', async (ds) => {
+  const r = S.data.runs.find((x) => x.id === Number(ds.id));
+  if (!r) return;
+  const text = `✅ Ho finito «${r.title}» ${r.icon}! Mi confermi nell'app? 💪`;
+  if (r.photo) { await shareWithPhoto(text, await photoDataUrl(r.photo)); return; }
+  const p = S.data.members.find((m) => m.role === 'parent' && m.phone);
+  window.open(waLink(p?.phone || '', text), '_blank', 'noopener');
+});
+on('share-week', () => {
+  const d = S.data;
+  const text = `💪 Questa settimana ho fatto ${d.autonomyWeek} missioni da solo, sono al livello ${d.me.level.level} (${d.me.level.title}) e ${d.monster.name} è ${d.monster.label.toLowerCase()}! #MyFADHD`;
+  window.open(waLink('', text), '_blank', 'noopener');
 });
 on('validate', async (ds, el) => {
   const card = el.closest('[data-validate]');
@@ -337,6 +384,7 @@ function render() {
     out = html`${parent ? renderParent(S) : renderChild(S)}${tabbar(parent ? PARENT_TABS : CHILD_TABS)}`;
   }
   root.innerHTML = out.__html;
+  hydratePhotos(root);
   if (S.screen === 'picker') mountGoogleButton();
   if (S.screen === 'main' && S.tab === 'stats' && S.stats) drawCharts(root, S.stats);
 }
@@ -380,7 +428,9 @@ async function checkInbox() {
     if (n.kind === 'validated') celebrate({ icon: '🎉', xp: n.title.replace('🎉 ', ''), title: 'Missione convalidata!', text: n.body });
     else if (n.kind === 'levelup') celebrate({ icon: '🆙', title: n.title, text: n.body, levelUp: true });
     else if (n.kind === 'monster') celebrate({ icon: '🌈', title: n.title, text: n.body, levelUp: true });
-    else { toast(n.title, n.body); if (['nudge', 'validate', 'help', 'praise'].includes(n.kind)) sound.chime(); }
+    else if (n.kind === 'spell') celebrate({ icon: '✨', title: 'Adesto, Custos!', xp: n.title, text: n.body });
+    else if (n.kind === 'guardian_thanks') celebrate({ icon: '🛡️', title: n.title, text: n.body });
+    else { toast(n.title, n.body); if (['nudge', 'validate', 'help', 'praise', 'summon'].includes(n.kind)) sound.chime(); }
   }
 }
 

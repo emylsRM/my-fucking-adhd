@@ -12,6 +12,7 @@ import { verifyGoogleIdToken, googleWebClientId, fcmEnabled } from './google.js'
 import { dayKey, weekKey, weekDays, addDays, atTime } from './time.js';
 import { levelInfo, computeStreak, computeBadges, MONSTER } from '../shared/game.js';
 import { seedFamily, insertQuest, QUEST_TEMPLATES } from './seed.js';
+import { savePhoto, photoFile } from './photos.js';
 
 export const api = express.Router();
 
@@ -22,6 +23,7 @@ const hhmm = (v) => (typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v
 const bad = (msg) => E.httpError(400, msg);
 const childPin = (v) => (typeof v === 'string' && /^\d{4,8}$/.test(v) ? v : null);
 const parentPin = (v) => (typeof v === 'string' && v.length >= 6 && v.length <= 128 ? v : null);
+const phoneNum = (v) => { const p = String(v || '').replace(/[\s().-]/g, ''); return /^\+?\d{8,15}$/.test(p) ? p : null; };
 const email = (v) => (typeof v === 'string' && /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/.test(v.trim()) ? v.trim().toLowerCase() : null);
 const COLORS = ['#8b7bff', '#2fd3b5', '#ffb84d', '#ff6b8b', '#4db5ff', '#a3e05a'];
 
@@ -110,7 +112,7 @@ function runDto(r) {
   return {
     id: r.id, day: r.day, status: r.status, due_at: r.due_at, nudges: r.nudges, snoozed: !!r.snoozed,
     claimed_at: r.claimed_at, done_at: r.done_at, note: r.note, xp_awarded: r.xp_awarded,
-    steps_done: JSON.parse(r.steps_done), escalated: !!r.escalated,
+    steps_done: JSON.parse(r.steps_done), escalated: !!r.escalated, photo: r.photo || null, photo_at: r.photo_at || null,
     quest_id: q.id, title: q.title, icon: q.icon, steps: JSON.parse(q.steps), time: q.time,
     duration_min: q.duration_min, xp: q.xp, repeat_min: q.repeat_min,
     assignee: { id: a.id, name: a.name, avatar: a.avatar, color: a.color, role: a.role },
@@ -139,6 +141,8 @@ function badgesFor(m) {
     helpCount: count('help'),
     breathCount: count('breathe'),
     proposals: db.prepare('SELECT COUNT(*) c FROM rewards WHERE proposed_by = ?').get(m.id).c,
+    summons: db.prepare('SELECT COUNT(*) c FROM summons WHERE from_id = ?').get(m.id).c,
+    guarded: db.prepare("SELECT COUNT(*) c FROM summons WHERE guardian_id = ? AND status = 'accepted'").get(m.id).c,
   });
 }
 
@@ -150,7 +154,7 @@ function autonomyCount(memberId, fromDay, toDay) {
 
 function publicMember(m, full = false) {
   const base = { id: m.id, name: m.name, role: m.role, avatar: m.avatar, color: m.color, plays: !!m.plays,
-    xp: m.xp, gems: m.gems, level: levelInfo(m.xp) };
+    xp: m.xp, gems: m.gems, level: levelInfo(m.xp), guardian: E.isGuardian(m), phone: m.phone || '' };
   if (full) Object.assign(base, { alexa_device: m.alexa_device || '', google_device: m.google_device || '', google_email: m.google_email || '', share_mood: !!m.share_mood });
   return base;
 }
@@ -188,12 +192,26 @@ api.get('/state', requireAuth, (req, res) => {
     myRedemptions: db.prepare(`SELECT r.*, w.title, w.icon FROM redemptions r JOIN rewards w ON w.id = r.reward_id
                                WHERE r.member_id = ? ORDER BY r.id DESC LIMIT 10`).all(me.id),
     inboxLast: db.prepare('SELECT COALESCE(MAX(id),0) m FROM inbox WHERE member_id = ?').get(me.id).m,
+    guardians: all.filter((m) => m.id !== me.id && E.isGuardian(m))
+      .map((m) => ({ id: m.id, name: m.name, avatar: m.avatar, color: m.color, phone: m.phone || '' })),
+    summonsForMe: db.prepare(`SELECT s.*, m.name from_name, m.avatar from_avatar, m.phone from_phone FROM summons s
+                              JOIN members m ON m.id = s.from_id JOIN runs r ON r.id = s.run_id
+                              WHERE s.guardian_id = ? AND s.status IN ('pending','accepted') AND r.day = ? AND r.status = 'help'
+                              ORDER BY s.id DESC`).all(me.id, today)
+      .map((x) => ({ ...x, run: runDto(E.runById(x.run_id)) })),
+    mySummons: db.prepare(`SELECT s.id, s.run_id, s.status, s.created_at, m.name guardian_name, m.avatar guardian_avatar, m.phone guardian_phone
+                           FROM summons s JOIN members m ON m.id = s.guardian_id JOIN runs r ON r.id = s.run_id
+                           WHERE s.from_id = ? AND r.day = ? ORDER BY s.id DESC`).all(me.id, today),
   };
 
   if (me.role === 'parent') {
     const wk = weekDays(weekKey(today));
     state.parent = {
-      help: db.prepare(`SELECT * FROM runs WHERE status = 'help' AND day = ?`).all(today).map(runDto),
+      help: db.prepare(`SELECT * FROM runs WHERE status = 'help' AND day = ?`).all(today).map((r) => ({
+        ...runDto(r),
+        summon: db.prepare(`SELECT s.status, m.name guardian_name, m.avatar guardian_avatar FROM summons s JOIN members m ON m.id = s.guardian_id
+                            WHERE s.run_id = ? ORDER BY s.id DESC LIMIT 1`).get(r.id) || null,
+      })),
       escalated: db.prepare(`SELECT * FROM runs WHERE status = 'active' AND escalated = 1 AND day = ?`).all(today).map(runDto),
       todayAll: db.prepare('SELECT * FROM runs WHERE day = ? ORDER BY due_at').all(today).map(runDto),
       redemptions: db.prepare(`SELECT r.*, w.title, w.icon, m.name member_name, m.avatar member_avatar
@@ -249,7 +267,31 @@ api.post('/runs/:id/snooze', requireAuth, async (req, res) => {
 });
 api.post('/runs/:id/help', requireAuth, async (req, res) => {
   const r = loadRun(req); ownOrParent(req, r);
-  await E.askHelp(r, req.user); res.json({ ok: true });
+  const gid = req.body?.guardian_id ? int(req.body.guardian_id, 1, 1e9) : null;
+  res.json({ ok: true, ...(await E.askHelp(r, req.user, gid)) });
+});
+
+// Foto del risultato (o di dove si è bloccati): dal ragazzo, da un genitore o dal Guardiano evocato.
+api.post('/runs/:id/photo', requireAuth, (req, res) => {
+  const r = loadRun(req);
+  const summoned = db.prepare('SELECT 1 FROM summons WHERE run_id = ? AND guardian_id = ?').get(r.id, req.user.id);
+  if (r.assignee_id !== req.user.id && req.user.role !== 'parent' && !summoned) throw E.httpError(403, 'Non è una tua missione');
+  res.json({ ok: true, photo: savePhoto(r, req.body?.data) });
+});
+
+api.get('/photos/:name', requireAuth, (req, res) => {
+  const f = photoFile(req.params.name);
+  if (!f) throw E.httpError(404, 'Foto non trovata (le foto si cancellano dopo qualche giorno)');
+  res.set('Cache-Control', 'private, max-age=3600');
+  res.sendFile(f);
+});
+
+// Risposta del Guardiano all'evocazione.
+api.post('/summons/:id/:answer', requireAuth, async (req, res) => {
+  const id = int(req.params.id, 1, 1e12);
+  if (!['accept', 'decline'].includes(req.params.answer)) throw bad('Risposta non valida');
+  const m = await E.answerSummon(id, req.user, req.params.answer === 'accept');
+  res.json({ ok: true, monster: m });
 });
 api.post('/runs/:id/validate', requireAuth, async (req, res) => {
   const reward = await E.validate(loadRun(req), req.user, str(req.body?.praise, 200));
@@ -459,19 +501,22 @@ api.post('/push/test', requireAuth, async (req, res) => {
 // ---------- Famiglia (genitori) ----------
 api.post('/members', requireParent, (req, res) => {
   const b = req.body || {};
-  const role = b.role === 'parent' ? 'parent' : 'child';
+  const role = ['parent', 'child', 'helper'].includes(b.role) ? b.role : 'child';
   const name = str(b.name, 30);
   const pin = role === 'parent' ? parentPin(b.pin) : childPin(b.pin);
+  const phone = b.phone ? phoneNum(b.phone) : null;
+  if (b.phone && !phone) throw bad('Numero WhatsApp non valido (es. +393331234567)');
   if (!name) throw bad('Inserisci il nome');
   if (!pin) throw bad(role === 'parent' ? 'Password di almeno 6 caratteri' : 'PIN da 4 a 8 cifre');
   const count = db.prepare('SELECT COUNT(*) c FROM members').get().c;
   const ge = b.google_email ? email(b.google_email) : null;
   if (b.google_email && !ge) throw bad('Email Google non valida');
   if (ge && db.prepare('SELECT 1 FROM members WHERE google_email = ?').get(ge)) throw bad('Questa email è già collegata a un altro profilo');
-  db.prepare(`INSERT INTO members(name, role, avatar, color, pin_hash, plays, google_email, alexa_device, google_device, created_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    .run(name, role, str(b.avatar, 8) || '🐼', COLORS[count % COLORS.length], hashPin(pin), b.plays === false ? 0 : 1, ge,
-      str(b.alexa_device, 120), str(b.google_device, 120), Date.now());
+  const plays = role === 'helper' ? 0 : (b.plays === false ? 0 : 1); // chi vuole missioni è "ragazzo" + guardiano
+  db.prepare(`INSERT INTO members(name, role, avatar, color, pin_hash, plays, google_email, alexa_device, google_device, guardian, phone, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(name, role, str(b.avatar, 8) || '🐼', COLORS[count % COLORS.length], hashPin(pin), plays, ge,
+      str(b.alexa_device, 120), str(b.google_device, 120), role === 'helper' || b.guardian ? 1 : 0, phone, Date.now());
   res.json({ ok: true });
 });
 
@@ -492,12 +537,20 @@ api.put('/members/:id', requireParent, (req, res) => {
     if (b.google_email.trim() && !ge) throw bad('Email Google non valida');
     if (ge && db.prepare('SELECT 1 FROM members WHERE google_email = ? AND id != ?').get(ge, id)) throw bad('Questa email è già collegata a un altro profilo');
   }
-  db.prepare('UPDATE members SET name = ?, avatar = ?, color = ?, alexa_device = ?, google_device = ?, plays = ?, google_email = ? WHERE id = ?')
-    .run(name, avatar, color, alexa || null, gdev || null, plays, ge, id);
+  let phone = m.phone;
+  if (typeof b.phone === 'string') {
+    phone = b.phone.trim() ? phoneNum(b.phone) : null;
+    if (b.phone.trim() && !phone) throw bad('Numero WhatsApp non valido (es. +393331234567)');
+  }
+  const guardian = m.role === 'helper' ? 1 : (typeof b.guardian === 'boolean' ? (b.guardian ? 1 : 0) : m.guardian);
+  db.prepare(`UPDATE members SET name = ?, avatar = ?, color = ?, alexa_device = ?, google_device = ?, plays = ?, google_email = ?,
+              phone = ?, guardian = ? WHERE id = ?`)
+    .run(name, avatar, color, alexa || null, gdev || null, plays, ge, phone, guardian, id);
   if (b.pin) {
     const pin = m.role === 'parent' ? parentPin(b.pin) : childPin(b.pin);
     if (!pin) throw bad(m.role === 'parent' ? 'Password di almeno 6 caratteri' : 'PIN da 4 a 8 cifre');
     db.prepare('UPDATE members SET pin_hash = ? WHERE id = ?').run(hashPin(pin), id);
+    // (anche per i Guardiani: stesso PIN numerico dei ragazzi)
     // PIN cambiato: disconnette gli altri dispositivi di quel profilo.
     if (id !== req.user.id) db.prepare('DELETE FROM sessions WHERE member_id = ?').run(id);
   }

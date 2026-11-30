@@ -4,6 +4,7 @@ import { monsterSvg } from './monster.js';
 import { STATUS_LABEL, MOODS } from '../../shared/game.js';
 import { sparkline } from './charts.js';
 import { IS_NATIVE, BUILD } from './config.js';
+import { waLink } from './share.js';
 import { PRAISE_CHIPS, fill } from '../../shared/messages.js';
 
 export function playerHeader(me, sub) {
@@ -67,7 +68,12 @@ function timerBlock(r) {
   </div>`;
 }
 
-export function runNowCard(r, { canAct = true } = {}) {
+export function photoImg(name) {
+  return name ? html`<img class="thumb" data-photo="${name}" alt="Foto della missione">` : '';
+}
+
+export function runNowCard(r, opts = {}) {
+  const canAct = opts.canAct ?? true;
   const steps = r.steps.length
     ? html`<ul class="steps">${r.steps.map((s, i) => {
       const on = r.steps_done.includes(i);
@@ -80,14 +86,32 @@ export function runNowCard(r, { canAct = true } = {}) {
       <div class="row"><div class="big-icon">${r.icon}</div><div class="grow">
         <div class="label-now" style="color:var(--amber)">In verifica</div><h2>${r.title}</h2></div></div>
       <div class="bubble warm">⏳ Fatto! Appena arriva la conferma ricevi <b>${r.xp} XP</b>. Intanto, respira: sei stato bravo.</div>
+      ${photoImg(r.photo)}
+      ${canAct ? html`<div class="small muted" style="margin-top:.6rem">Vuoi mostrare il risultato? Con una foto la conferma arriva prima.</div>
+        <div class="btn-row" style="margin-top:.5rem">
+          <button class="btn" data-act="add-photo" data-id="${r.id}">📸 ${r.photo ? 'Cambia foto' : 'Aggiungi foto'}</button>
+          <button class="btn" data-act="share-claim" data-id="${r.id}">💬 Avvisa su WhatsApp</button>
+        </div>` : ''}
     </div>`;
   }
   if (r.status === 'help') {
+    const s = opts.summon;
+    const line = !s ? '🙋 Hai chiesto una mano a mamma e papà: ottima mossa. I promemoria sono in pausa.'
+      : s.status === 'pending' ? `✨ Hai evocato ${s.guardian_name}: aspettiamo la risposta…`
+        : s.status === 'accepted' ? `🛡️ ${s.guardian_name} sta arrivando! L'incantesimo ha già indebolito il mostro.`
+          : `${s.guardian_name} ora non può: ho avvisato mamma e papà. Puoi evocare un altro Guardiano.`;
     return html`<div class="card quest-now help">
       <div class="row"><div class="big-icon">${r.icon}</div><div class="grow">
         <div class="label-now" style="color:var(--sky)">Aiuto in arrivo</div><h2>${r.title}</h2></div></div>
-      <div class="bubble">🙋 Hai chiesto una mano: ottima mossa. I promemoria sono in pausa, qualcuno arriva presto.</div>
-      ${canAct ? html`<button class="btn go block big" data-act="claim" data-id="${r.id}">✅ Fatto lo stesso!</button>` : ''}
+      <div class="bubble">${line}</div>
+      ${photoImg(r.photo)}
+      ${canAct ? html`
+        ${s?.guardian_phone ? html`<a class="btn block" href="${waLink(s.guardian_phone, `✨ Adesto, Custos! Mi aiuti con «${r.title}»? 🙏`)}" target="_blank" rel="noopener">💬 Scrivi a ${s.guardian_name} su WhatsApp</a>` : ''}
+        <div class="btn-row" style="margin-top:.6rem">
+          <button class="btn" data-act="add-photo" data-id="${r.id}">📸 Mostra dove sei bloccato</button>
+          <button class="btn" data-act="help" data-id="${r.id}">✨ Evoca un Guardiano</button>
+        </div>
+        <button class="btn go block big" style="margin-top:.6rem" data-act="claim" data-id="${r.id}">✅ Fatto lo stesso!</button>` : ''}
     </div>`;
   }
   return html`<div class="card quest-now">
@@ -145,6 +169,7 @@ export function validateCard(r) {
         <div class="tiny muted">${r.assignee.name} · ${done}dichiarata ${ago(r.claimed_at)}</div></div>
       <span class="chip">+${r.xp} XP</span>
     </div>
+    ${photoImg(r.photo)}
     <div class="small muted" style="margin-top:.7rem">Aggiungi una lode specifica (arriva insieme agli XP):</div>
     <div class="chips">${chips.map((c, i) => html`<button class="chip-btn ${i === 0 ? 'on' : ''}" data-act="praise-chip" data-text="${c}">${c}</button>`)}</div>
     <input class="input" maxlength="200" data-praise value="${chips[0]}" aria-label="Lode">
@@ -202,4 +227,21 @@ export function pushBanner(S) {
 
 export function moodEmoji(v) {
   return MOODS.find((m) => m.v === v)?.e || '';
+}
+
+// Evocazione ricevuta da un Guardiano.
+export function summonCard(x) {
+  const r = x.run;
+  return html`<div class="card summon">
+    <div class="row"><div class="avatar sm" style="--c:${r.assignee.color}">${x.from_avatar}</div>
+      <div class="grow"><div class="label-now" style="color:var(--amber)">✨ Adesto, Custos!</div>
+      <h3>${x.from_name} ti evoca per «${r.icon} ${r.title}»</h3><div class="tiny muted">${ago(x.created_at)}</div></div></div>
+    ${photoImg(r.photo)}
+    ${r.steps.length ? html`<div class="tiny muted" style="margin-top:.5rem">Passi: ${r.steps.map((st, i) => `${r.steps_done.includes(i) ? '✓' : '○'} ${st}`).join(' · ')}</div>` : ''}
+    ${x.status === 'pending' ? html`<div class="btn-row" style="margin-top:.7rem">
+        <button class="btn go" data-act="summon-answer" data-id="${x.id}" data-a="accept">🛡️ Arrivo!</button>
+        <button class="btn" data-act="summon-answer" data-id="${x.id}" data-a="decline">Ora non posso</button></div>`
+      : html`<div class="bubble small" style="margin-top:.6rem">🛡️ Hai risposto: stai arrivando. Il mostro ha già perso forza!</div>`}
+    ${x.from_phone ? html`<a class="btn block ghost" style="margin-top:.5rem" href="${waLink(x.from_phone, `🛡️ Arrivo! Ti aiuto con «${r.title}»`)}" target="_blank" rel="noopener">💬 Rispondi su WhatsApp</a>` : ''}
+  </div>`;
 }
