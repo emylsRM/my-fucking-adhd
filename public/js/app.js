@@ -5,6 +5,7 @@ import { drawCharts } from './charts.js';
 import { pickPhoto, shareWithPhoto, photoDataUrl, hydratePhotos, waLink } from './share.js';
 import { html, $, $$, toast, closeModal, modalOpen, celebrate, sound, AVATARS, openModal } from './ui.js';
 import { renderChild, childActions, CHILD_TABS } from './child.js';
+import { dialSvg } from './components.js';
 import { renderParent, parentActions, PARENT_TABS } from './parent.js';
 
 // Lo storage del browser può mancare (iframe, modalità privata): mai bloccare l'app.
@@ -118,7 +119,7 @@ on('help', (ds) => {
   const gs = S.data.guardians;
   openModal('Chi chiami in aiuto?', html`<div class="stack">
     <button class="btn block big" data-act="help-send" data-id="${ds.id}">👨‍👩‍👦 Mamma e papà</button>
-    ${gs.length ? html`<div class="small muted center">oppure evoca un Guardiano con l'incantesimo<br><b style="color:var(--amber)">✨ Adesto, Custos! ✨</b></div>
+    ${gs.length ? html`<div class="small muted center">oppure evoca un Guardiano con l'incantesimo<br><b>✨ Adesto, Custos! ✨</b></div>
       <div class="profiles">${gs.map((g) => html`<button class="profile" data-act="help-send" data-id="${ds.id}" data-g="${g.id}">
         <span class="avatar" style="--c:${g.color}">${g.avatar}</span>${g.name}<span class="tiny muted">Guardiano</span></button>`)}</div>`
       : html`<div class="tiny muted center">Ancora nessun Guardiano: mamma o papà possono aggiungere fratelli, nonni o amici fidati in «Famiglia».</div>`}
@@ -380,17 +381,17 @@ function setupView() {
       <div class="field"><label class="f" for="tk">Codice di configurazione</label><input id="tk" class="input" name="token" required autocomplete="off" placeholder="Lo trovi nel log del server">
         ${IS_DEMO ? html`<div class="tiny muted">Demo: usa DEMO1234</div>` : ''}</div>
       <div class="field"><label class="f" for="fm">Nome della squadra</label><input id="fm" class="input" name="family_name" maxlength="40" placeholder="Es. Famiglia Rossi"></div>
-      <hr class="sep"><h2>👤 Genitore</h2>
+      <hr class="sep"><h2>Genitore</h2>
       <div class="field"><label class="f" for="pn">Nome</label><input id="pn" class="input" name="p_name" required maxlength="30" placeholder="Es. Papà"></div>
       <div class="field"><label class="f" for="pp">Password (almeno 6 caratteri)</label><input id="pp" class="input" name="p_pin" type="password" minlength="6" required autocomplete="new-password"></div>
       <div class="field"><label class="f" for="pe">Account Google (per "Accedi con Google", facoltativo)</label><input id="pe" class="input" name="p_email" type="email" placeholder="nome@gmail.com"></div>
       <div class="field"><label class="f">Avatar</label>${pick('p_avatar', '🦉')}</div>
-      <hr class="sep"><h2>🎮 Ragazzo</h2>
+      <hr class="sep"><h2>Ragazzo o ragazza</h2>
       <div class="field"><label class="f" for="cn">Nome</label><input id="cn" class="input" name="c_name" required maxlength="30"></div>
       <div class="field"><label class="f" for="cp">PIN (4–8 cifre)</label><input id="cp" class="input" name="c_pin" inputmode="numeric" pattern="[0-9]{4,8}" required autocomplete="new-password"></div>
       <div class="field"><label class="f">Avatar (meglio se lo sceglie lui!)</label>${pick('c_avatar', '🦊')}</div>
       <label class="switch"><span><b>Carica missioni e premi di esempio</b><div class="small muted">Zaino, compiti, doccia, schermi off… modificabili</div></span><input type="checkbox" name="seed" checked></label>
-      <button class="btn primary block big">Iniziamo! 🚀</button>
+      <button class="btn primary block big">Crea la squadra</button>
     </form></div>`;
 }
 
@@ -423,7 +424,7 @@ function mountGoogleButton() {
       client_id: S.status.googleClientId,
       callback: (r) => run(async () => { await api.googleLogin(r.credential); await enterApp(); }),
     });
-    window.google.accounts.id.renderButton(el, { theme: 'filled_black', size: 'large', shape: 'pill', text: 'signin_with', locale: 'it' });
+    window.google.accounts.id.renderButton(el, { theme: 'outline', size: 'large', shape: 'rectangular', text: 'signin_with', locale: 'it' });
   }).catch(() => { el.textContent = 'Accesso con Google non raggiungibile: usa il PIN'; el.classList.add('small', 'muted'); });
 }
 
@@ -440,7 +441,7 @@ function serverView() {
 function profilesGrid(members, act = 'pick') {
   const roleName = (m) => (m.role === 'parent' ? 'Genitore' : m.role === 'helper' ? 'Guardiano' : 'Giocatore');
   return html`<div class="profiles">${members.map((m) => html`<button class="profile" data-act="${act}" data-id="${m.id}">
-    <span class="avatar" style="--c:${m.color || '#8b7bff'}">${m.avatar}</span>${m.name}
+    <span class="avatar">${m.avatar}</span>${m.name}
     <span class="tiny muted">${roleName(m)}</span></button>`)}</div>`;
 }
 
@@ -476,8 +477,8 @@ function joinView() {
   if (j.mode === 'wait') {
     const who = ROLE_CARDS.find((c) => c.role === j.role);
     return html`<div class="splash center">${head}
-      <div class="big-emoji wait">⏳</div>
-      <h1>Richiesta inviata ✨</h1>
+      <div class="wait-dial">${{ __html: dialSvg(0.25, '', '') }}</div>
+      <h1>Richiesta inviata</h1>
       <p class="muted">${j.name}, aspetta che un genitore ti accolga in squadra${who ? ` come ${who.title.toLowerCase()}` : ''}. Appena ti accetta entri da solo: puoi lasciare aperta questa schermata.</p>
       <button class="btn ghost" data-act="join-change">Cambia scelta</button>
       <button class="btn ghost sm" data-act="join-exit">Esci</button></div>`;
@@ -492,8 +493,8 @@ function joinView() {
   if (j.mode === 'linkpin') {
     const m = j.profiles.find((x) => x.id === j.linkFor);
     const top = html`<button class="btn ghost sm" data-act="join-back">← Indietro</button>
-      <div class="center"><div class="avatar" style="--c:#8b7bff;margin:0 auto;width:80px;height:80px;font-size:2.8rem;border-radius:28px">${m?.avatar || '🙂'}</div>
-      <h1 style="margin-top:.6rem">Sei ${m?.name}?</h1><p class="muted small">Inserisci il ${m?.role === 'parent' ? 'la password' : 'PIN'} di questo profilo.</p></div>`;
+      <div class="center"><div class="avatar lg">${m?.avatar || '🙂'}</div>
+      <h1 class="who">Sei ${m?.name}?</h1><p class="muted small">Inserisci il ${m?.role === 'parent' ? 'la password' : 'PIN'} di questo profilo.</p></div>`;
     if (m?.role === 'parent') {
       return html`<div class="splash">${top}<form data-form="joinlink" class="stack">
         <input class="input" type="password" name="pin" required autocomplete="current-password" placeholder="Password" aria-label="Password">
@@ -503,7 +504,7 @@ function joinView() {
       <div class="pin-dots" aria-label="PIN">${Array.from({ length: Math.max(4, S.pin.length) }, (_, i) => html`<i class="${i < S.pin.length ? 'on' : ''}"></i>`)}</div>
       <div class="pinpad">${['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((k) => html`<button data-act="jpinkey" data-k="${k}">${k}</button>`)}
         <button data-act="jpinkey" data-k="del" aria-label="Cancella">⌫</button><button data-act="jpinkey" data-k="0">0</button>
-        <button data-act="jpin-ok" aria-label="Collega" style="background:linear-gradient(135deg,#2fd3b5,#3fb7ff);color:#08202a">▶</button></div></div>`;
+        <button data-act="jpin-ok" aria-label="Collega" class="ok">▶</button></div></div>`;
   }
   const sel = ROLE_CARDS.find((c) => c.role === j.role);
   const avatarDef = sel?.avatar || '🦊';
@@ -517,7 +518,7 @@ function joinView() {
       <div class="field"><label class="f" for="jn">Come ti chiamano in famiglia?</label><input id="jn" class="input" name="name" required maxlength="30" value="${j.name || ''}"></div>
       <div class="field"><label class="f">Il tuo avatar</label><div class="emoji-grid">${AVATARS.map((e) => html`<button type="button" class="${e === avatarDef ? 'on' : ''}" data-act="pick-emoji" data-v="${e}">${e}</button>`)}</div>
         <input type="hidden" name="avatar" value="${avatarDef}"></div>
-      <button class="btn primary block big">Chiedi di entrare ✨</button></form>` : ''}
+      <button class="btn primary block big">Chiedi di entrare</button></form>` : ''}
     <button class="btn ghost" data-act="join-has-profile">Ho già un profilo in famiglia (creato con il PIN)</button>
     <button class="btn ghost sm" data-act="join-exit">Esci</button>
   </div>`;
@@ -527,8 +528,8 @@ function pinView() {
   const m = S.status.members.find((x) => x.id === S.pickFor);
   if (!m) { S.screen = 'picker'; return pickerView(); }
   const head = html`<button class="btn ghost sm" data-act="back">← Indietro</button>
-    <div class="center"><div class="avatar" style="--c:${m.color};margin:0 auto;width:80px;height:80px;font-size:2.8rem;border-radius:28px">${m.avatar}</div>
-    <h1 style="margin-top:.6rem">${m.role === 'parent' ? `Ciao ${m.name}` : `Pronto, ${m.name}?`}</h1></div>`;
+    <div class="center"><div class="avatar lg">${m.avatar}</div>
+    <h1 class="who">${m.role === 'parent' ? `Ciao ${m.name}` : `Pronto, ${m.name}?`}</h1></div>`;
   if (m.role === 'parent') {
     return html`<div class="splash">${head}<form data-form="login" class="stack">
       <input class="input" type="password" name="pin" required autocomplete="current-password" placeholder="Password" aria-label="Password">
@@ -538,10 +539,23 @@ function pinView() {
     <div class="pin-dots" aria-label="PIN">${Array.from({ length: Math.max(4, S.pin.length) }, (_, i) => html`<i class="${i < S.pin.length ? 'on' : ''}"></i>`)}</div>
     <div class="pinpad">${['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((k) => html`<button data-act="pinkey" data-k="${k}">${k}</button>`)}
       <button data-act="pinkey" data-k="del" aria-label="Cancella">⌫</button><button data-act="pinkey" data-k="0">0</button>
-      <button data-act="pin-ok" aria-label="Entra" style="background:linear-gradient(135deg,#2fd3b5,#3fb7ff);color:#08202a">▶</button></div></div>`;
+      <button data-act="pin-ok" aria-label="Entra" class="ok">▶</button></div></div>`;
 }
 
 // ---------- Render ----------
+// Icone delle linguette: tratti a penna, come il resto del diario.
+const TAB_ICONS = {
+  home: '<path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/>',
+  team: '<circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.5"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6M15 14.5c3 0 5.5 2 5.5 5.5"/>',
+  rewards: '<rect x="4" y="9" width="16" height="11" rx="1"/><path d="M3 9h18M12 9v11M12 9c-2-4-6-4-6-1.5S10 9 12 9c2 0 6-1 6-1.5S14 5 12 9"/>',
+  calm: '<path d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14zM5 19c3-4 6-7 10-9"/>',
+  board: '<rect x="5" y="4" width="14" height="17" rx="1"/><path d="M9 4V3h6v1M8 10h8M8 14h8M8 18h5"/>',
+  quests: '<path d="M8 6h12M8 12h12M8 18h12"/><path d="M3.5 6l1 1 2-2M3.5 12l1 1 2-2M3.5 18l1 1 2-2"/>',
+  stats: '<path d="M4 4v16h16"/><path d="M7 15l4-4 3 3 5-6"/>',
+  family: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',
+};
+const tabIcon = (id) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TAB_ICONS[id] || '<circle cx="12" cy="12" r="8"/>'}</svg>`;
+
 function tabbar(tabs) {
   const d = S.data;
   const badge = (id) => {
@@ -552,7 +566,7 @@ function tabbar(tabs) {
   return html`<nav class="tabbar" aria-label="Sezioni">${tabs.map((t) => {
     const n = badge(t.id);
     return html`<button class="tab ${S.tab === t.id ? 'on' : ''}" data-act="tab" data-tab="${t.id}" aria-current="${S.tab === t.id ? 'page' : 'false'}">
-      <span class="ti">${t.icon}</span><span class="tl2">${t.label}</span>${n ? html`<span class="dot">${n}</span>` : ''}</button>`;
+      <span class="ti">${{ __html: tabIcon(t.id) }}</span><span class="tl2">${t.label}</span>${n ? html`<span class="dot">${n}</span>` : ''}</button>`;
   })}</nav>`;
 }
 

@@ -13,7 +13,7 @@ export function playerHeader(me, sub) {
     <div class="hero-head">
       <div class="avatar" style="--c:${me.color}">${me.avatar}</div>
       <div class="grow">
-        <div class="lvl">Livello ${lv.level} · ${lv.title}</div>
+        <div class="lvl">Livello ${lv.level}, ${lv.title.toLowerCase()}</div>
         <h1>Ciao ${me.name}!</h1>
         ${sub ? html`<div class="small muted">${sub}</div>` : ''}
       </div>
@@ -28,20 +28,21 @@ export function playerHeader(me, sub) {
 export function monsterCard(m, { autonomyWeek = null, forParent = false } = {}) {
   const trend = m.trend?.map((t) => t.sp) || [];
   const delta = trend.length ? trend[trend.length - 1] - trend[0] : 0;
-  const trendTxt = delta < 0 ? `🔻 ${-delta} punti in meno in 7 giorni: sta rimpicciolendo!`
-    : delta > 0 ? `🔺 ${delta} punti in più in 7 giorni.` : 'Stabile negli ultimi 7 giorni.';
+  const trendTxt = delta < 0 ? `${-delta} punti in meno in 7 giorni: sta rimpicciolendo!`
+    : delta > 0 ? `${delta} punti in più in 7 giorni.` : 'Stabile negli ultimi 7 giorni.';
   return html`<div class="card">
     <div class="monster-card">
       <div class="monster s${m.stage}">${{ __html: monsterSvg(m.stage, m.ratio) }}</div>
       <div>
-        <div class="tiny muted" style="font-weight:800;letter-spacing:.06em;text-transform:uppercase">Mostro dello stress · Liv. ${m.level}</div>
-        <h2>${m.name}: ${m.label.toLowerCase()}</h2>
+        <div class="tiny muted" style="font-weight:700">Il mostro dello stress, livello ${m.level}</div>
+        <h2>${m.name}</h2>
+        <div class="monster-note">oggi è ${m.label.toLowerCase()}</div>
         <div class="xp-line"><span>Forza</span><span>${m.sp}/${m.max}</span></div>
         <div class="bar warm"><i style="--p:${m.ratio.toFixed(3)}"></i></div>
         ${trend.length ? html`${{ __html: sparkline(trend) }}<div class="tiny muted">${trendTxt}</div>` : ''}
       </div>
     </div>
-    ${autonomyWeek !== null ? html`<div class="bubble small" style="margin-top:.7rem">💪 Questa settimana: <b>${autonomyWeek} ${autonomyWeek === 1 ? 'missione' : 'missioni'} in autonomia</b>.</div>` : ''}
+    ${autonomyWeek !== null ? html`<div class="bubble small" style="margin-top:1rem">Questa settimana: <b>${autonomyWeek} ${autonomyWeek === 1 ? 'missione' : 'missioni'} in autonomia</b>.</div>` : ''}
     <div class="tiny muted" style="margin-top:.6rem">${forParent
       ? 'Cresce di 12 punti per ogni volta che dovete ricordargli qualcosa di persona; cala di 6 per ogni missione completata e di 10 se l\'ha fatta da solo. XP e gemme del ragazzo non vengono mai toccati.'
       : 'È il mostro di tutta la famiglia: ogni missione completata lo rimpicciolisce, e se la fai da solo ancora di più. Cresce quando mamma o papà devono intervenire. Se arriva a zero si apre un forziere per tutti!'}</div>
@@ -55,16 +56,40 @@ export function pickCurrent(runs) {
     || null;
 }
 
+// Il quadrante del timer: il disco giallo è il tempo che resta e si ritira verso
+// le 12, come i timer visivi da tavolo. Si capisce a colpo d'occhio, senza numeri.
+export function dialSvg(f, label, sub = 'min') {
+  const c = 100;
+  const r = 84;
+  let disc = '';
+  if (f >= 0.999) disc = `<circle class="disc" cx="${c}" cy="${c}" r="${r}" fill="#FFE450"/>`;
+  else if (f > 0.002) {
+    const a = 2 * Math.PI * f;
+    const x = (c - r * Math.sin(a)).toFixed(2);
+    const y = (c - r * Math.cos(a)).toFixed(2);
+    disc = `<path class="disc" d="M${c} ${c} L${c} ${c - r} A${r} ${r} 0 ${f > 0.5 ? 1 : 0} 0 ${x} ${y} Z" fill="#FFE450"/>`;
+  }
+  const ticks = Array.from({ length: 12 }, (_, i) => `<line x1="100" y1="${i % 3 ? 11 : 6}" x2="100" y2="19" transform="rotate(${i * 30} 100 100)"/>`).join('');
+  return `<svg class="dial" viewBox="0 0 200 200" aria-hidden="true">
+    <circle cx="100" cy="100" r="96" fill="#FFFFFF" stroke="#1C2B8F" stroke-width="3"/>
+    ${disc}
+    <g stroke="#1C2B8F" stroke-width="3" stroke-linecap="round">${ticks}</g>
+    <circle cx="100" cy="100" r="38" fill="#F5F8FC" stroke="#1C2B8F" stroke-width="3"/>
+    <text x="100" y="${sub ? 106 : 112}" text-anchor="middle" fill="#1C2B8F" font-family="Atkinson Hyperlegible Next, system-ui, sans-serif" font-weight="800" font-size="30">${label}</text>
+    ${sub ? `<text x="100" y="124" text-anchor="middle" fill="#5C6478" font-family="Atkinson Hyperlegible Next, system-ui, sans-serif" font-weight="700" font-size="13">${sub}</text>` : ''}
+  </svg>`;
+}
+
 function timerBlock(r) {
   const elapsed = Math.max(0, (Date.now() - r.due_at) / 60000);
-  const p = Math.min(1, elapsed / r.duration_min);
   const left = Math.max(0, Math.ceil(r.duration_min - elapsed));
-  return html`<div class="timer">
-    <div class="ring" style="--p:${p.toFixed(3)}"><span>${left > 0 ? `${left}'` : '✓'}</span></div>
-    <div class="small">${left > 0
-      ? html`Tempo stimato: <b>${r.duration_min} min</b> · ne restano circa ${left}`
-      : html`Il tempo stimato è passato: <b>nessun problema</b>, finisci con calma.`}
-      <div class="tiny muted">Iniziata alle ${fmtTime(r.due_at)}</div></div>
+  const f = Math.max(0, Math.min(1, (r.duration_min - elapsed) / r.duration_min));
+  return html`<div class="timer" role="timer" aria-label="${left > 0 ? `Restano circa ${left} minuti su ${r.duration_min}` : 'Il tempo stimato è passato'}">
+    ${{ __html: dialSvg(f, left > 0 ? String(left) : '0', 'min') }}
+    <div class="left">${left > 0
+      ? html`<b>${left} min</b>ancora, su ${r.duration_min} stimati`
+      : html`<b>Tempo finito</b>nessun problema: finisci con calma.`}
+      <div class="tiny muted" style="margin-top:.35rem">Iniziata alle ${fmtTime(r.due_at)}</div></div>
   </div>`;
 }
 
@@ -84,13 +109,13 @@ export function runNowCard(r, opts = {}) {
   if (r.status === 'claimed') {
     return html`<div class="card quest-now claimed">
       <div class="row"><div class="big-icon">${r.icon}</div><div class="grow">
-        <div class="label-now" style="color:var(--amber)">In verifica</div><h2>${r.title}</h2></div></div>
+        <div class="label-now">In verifica</div><h2>${r.title}</h2></div></div>
       <div class="bubble warm">⏳ Fatto! Appena arriva la conferma ricevi <b>${r.xp} XP</b>. Intanto, respira: sei stato bravo.</div>
       ${photoImg(r.photo)}
       ${canAct ? html`<div class="small muted" style="margin-top:.6rem">Vuoi mostrare il risultato? Con una foto la conferma arriva prima.</div>
         <div class="btn-row" style="margin-top:.5rem">
-          <button class="btn" data-act="add-photo" data-id="${r.id}">📸 ${r.photo ? 'Cambia foto' : 'Aggiungi foto'}</button>
-          <button class="btn" data-act="share-claim" data-id="${r.id}">💬 Avvisa su WhatsApp</button>
+          <button class="btn" data-act="add-photo" data-id="${r.id}">${r.photo ? 'Cambia la foto' : 'Aggiungi una foto'}</button>
+          <button class="btn" data-act="share-claim" data-id="${r.id}">Avvisa su WhatsApp</button>
         </div>` : ''}
     </div>`;
   }
@@ -102,29 +127,29 @@ export function runNowCard(r, opts = {}) {
           : `${s.guardian_name} ora non può: ho avvisato mamma e papà. Puoi evocare un altro Guardiano.`;
     return html`<div class="card quest-now help">
       <div class="row"><div class="big-icon">${r.icon}</div><div class="grow">
-        <div class="label-now" style="color:var(--sky)">Aiuto in arrivo</div><h2>${r.title}</h2></div></div>
+        <div class="label-now">Aiuto in arrivo</div><h2>${r.title}</h2></div></div>
       <div class="bubble">${line}</div>
       ${photoImg(r.photo)}
       ${canAct ? html`
         ${s?.guardian_phone ? html`<a class="btn block" href="${waLink(s.guardian_phone, `✨ Adesto, Custos! Mi aiuti con «${r.title}»? 🙏`)}" target="_blank" rel="noopener">💬 Scrivi a ${s.guardian_name} su WhatsApp</a>` : ''}
         <div class="btn-row" style="margin-top:.6rem">
-          <button class="btn" data-act="add-photo" data-id="${r.id}">📸 Mostra dove sei bloccato</button>
-          <button class="btn" data-act="help" data-id="${r.id}">✨ Evoca un Guardiano</button>
+          <button class="btn" data-act="add-photo" data-id="${r.id}">Mostra dove sei bloccato</button>
+          <button class="btn" data-act="help" data-id="${r.id}">Evoca un Guardiano</button>
         </div>
-        <button class="btn go block big" style="margin-top:.6rem" data-act="claim" data-id="${r.id}">✅ Fatto lo stesso!</button>` : ''}
+        <button class="btn go block big" style="margin-top:.6rem" data-act="claim" data-id="${r.id}">Fatto lo stesso!</button>` : ''}
     </div>`;
   }
   return html`<div class="card quest-now">
     <div class="row"><div class="big-icon">${r.icon}</div><div class="grow">
-      <div class="label-now">Missione adesso · +${r.xp} XP</div><h2>${r.title}</h2></div></div>
+      <div class="label-now">Vale ${r.xp} XP</div><h2>${r.title}</h2></div></div>
     ${r.note ? html`<div class="bubble warm">🧩 ${r.note}</div>` : ''}
     ${timerBlock(r)}
     ${steps}
     ${canAct ? html`
-      <button class="btn go block big" data-act="claim" data-id="${r.id}">✅ Fatto!</button>
+      <button class="btn go block big" data-act="claim" data-id="${r.id}">Fatto!</button>
       <div class="btn-row" style="margin-top:.6rem">
-        <button class="btn" data-act="snooze" data-id="${r.id}" ${r.snoozed ? 'disabled' : ''}>⏰ ${r.snoozed ? 'Rinvio usato' : 'Ancora 10 min'}</button>
-        <button class="btn" data-act="help" data-id="${r.id}">🙋 Mi serve una mano</button>
+        <button class="btn" data-act="snooze" data-id="${r.id}" ${r.snoozed ? 'disabled' : ''}>${r.snoozed ? 'Rinvio già usato' : 'Ancora 10 minuti'}</button>
+        <button class="btn ghost" data-act="help" data-id="${r.id}">Mi serve una mano</button>
       </div>` : ''}
   </div>`;
 }
@@ -135,8 +160,8 @@ export function nextUpCard(runs) {
   if (next) {
     return html`<div class="card"><div class="row">
       <div style="font-size:2.2rem">${next.icon}</div>
-      <div class="grow"><div class="tiny muted" style="font-weight:800;text-transform:uppercase;letter-spacing:.06em">Prossima missione · ${next.time}</div>
-      <h2>${next.title}</h2><div class="small muted">Tempo libero fino ad allora. Goditelo! 😎</div></div></div></div>`;
+      <div class="grow"><div class="small muted" style="font-weight:700">Prossima missione alle ${next.time}</div>
+      <h2>${next.title}</h2><div class="hand" style="margin-top:.2rem">fino ad allora, tempo libero!</div></div></div></div>`;
   }
   if (doneAll) {
     return html`<div class="card center"><div style="font-size:2.6rem">🏁</div><h2>Giornata completata!</h2>
@@ -161,12 +186,12 @@ export function timeline(runs, { showWho = false, parentControls = false } = {})
 
 export function validateCard(r) {
   const chips = PRAISE_CHIPS.map((c) => fill(c, { title: r.title }));
-  const done = r.steps.length ? `${r.steps_done.length}/${r.steps.length} passi spuntati · ` : '';
+  const done = r.steps.length ? `${r.steps_done.length}/${r.steps.length} passi spuntati, ` : '';
   return html`<div class="card" data-validate="${r.id}">
     <div class="row">
       <div class="avatar sm" style="--c:${r.assignee.color}">${r.assignee.avatar}</div>
       <div class="grow"><h3>${r.icon} ${r.title}</h3>
-        <div class="tiny muted">${r.assignee.name} · ${done}dichiarata ${ago(r.claimed_at)}</div></div>
+        <div class="tiny muted">${r.assignee.name}, ${done}dichiarata ${ago(r.claimed_at)}</div></div>
       <span class="chip">+${r.xp} XP</span>
     </div>
     ${photoImg(r.photo)}
@@ -174,8 +199,8 @@ export function validateCard(r) {
     <div class="chips">${chips.map((c, i) => html`<button class="chip-btn ${i === 0 ? 'on' : ''}" data-act="praise-chip" data-text="${c}">${c}</button>`)}</div>
     <input class="input" maxlength="200" data-praise value="${chips[0]}" aria-label="Lode">
     <div class="btn-row" style="margin-top:.7rem">
-      <button class="btn go" data-act="validate" data-id="${r.id}">👍 Confermo</button>
-      <button class="btn" data-act="reject" data-id="${r.id}">🧩 Non ancora</button>
+      <button class="btn go" data-act="validate" data-id="${r.id}">Confermo</button>
+      <button class="btn" data-act="reject" data-id="${r.id}">Non ancora</button>
     </div>
   </div>`;
 }
@@ -234,7 +259,7 @@ export function summonCard(x) {
   const r = x.run;
   return html`<div class="card summon">
     <div class="row"><div class="avatar sm" style="--c:${r.assignee.color}">${x.from_avatar}</div>
-      <div class="grow"><div class="label-now" style="color:var(--amber)">✨ Adesto, Custos!</div>
+      <div class="grow"><div class="label-now">✨ Adesto, Custos!</div>
       <h3>${x.from_name} ti evoca per «${r.icon} ${r.title}»</h3><div class="tiny muted">${ago(x.created_at)}</div></div></div>
     ${photoImg(r.photo)}
     ${r.steps.length ? html`<div class="tiny muted" style="margin-top:.5rem">Passi: ${r.steps.map((st, i) => `${r.steps_done.includes(i) ? '✓' : '○'} ${st}`).join(' · ')}</div>` : ''}

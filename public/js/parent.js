@@ -33,7 +33,7 @@ function board(S) {
     </div>
     ${pushBanner(S)}
 
-    ${d.toValidate.length ? html`<div class="section-title"><h2>Da confermare (${d.toValidate.length})</h2></div>
+    ${d.toValidate.length ? html`<div class="section-title"><h2>Da firmare (${d.toValidate.length})</h2></div>
       <div class="small muted" style="margin:-.3rem 0 .6rem">Conferma presto: il rinforzo funziona meglio se arriva subito.</div>
       ${d.toValidate.map(validateCard)}` : ''}
 
@@ -180,7 +180,7 @@ function stats(S) {
 
     <div class="section-title"><h2>Autonomia e interventi, giorno per giorno</h2></div>
     <div class="card">
-      <div class="legend"><span><i style="background:#1ea88f"></i>Missioni fatte senza interventi</span><span><i style="background:#d98a26"></i>Volte che avete dovuto ricordarglielo</span></div>
+      <div class="legend"><span><i style="background:#1C2B8F"></i>Missioni fatte senza interventi</span><span><i style="background:#FFE450"></i>Volte che avete dovuto ricordarglielo</span></div>
       <div class="fig" data-chart="columns" data-series="series" aria-label="Missioni in autonomia e interventi per giorno"></div>
       <details class="data"><summary>Vedi i dati in tabella</summary>
         <table class="data"><thead><tr><th>Giorno</th><th>Autonomia</th><th>Con aiuto</th><th>Interventi</th><th>Previste</th></tr></thead>

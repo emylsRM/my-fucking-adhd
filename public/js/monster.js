@@ -2,8 +2,10 @@
 // intervenire di persona, si rimpicciolisce con le missioni completate.
 // Stadio 0 = minuscolo e timoroso … stadio 4 = enorme e mostruoso.
 
-const COLORS = ['#c4bcff', '#a99cff', '#8b7bff', '#a04ed6', '#c2316b'];
-const INK = ['#2b2466', '#2b2466', '#1d1650', '#2a0f3d', '#2a0717'];
+// Disegnato a penna sul diario: carta bianca da piccolo, evidenziatore quando è grosso.
+const COLORS = ['#FFFFFF', '#FFFFFF', '#FFF6BF', '#FFE450', '#FFD52E'];
+const INK = ['#1C2B8F', '#1C2B8F', '#1C2B8F', '#1C2B8F', '#1C2B8F'];
+const LINE = [2.5, 2.5, 3, 3.5, 4];
 
 export function monsterSvg(stage = 2, ratio = 0.3) {
   const c = COLORS[stage];
@@ -25,9 +27,9 @@ export function monsterSvg(stage = 2, ratio = 0.3) {
   ][stage];
   const pupil = stage === 0 ? 2.6 : stage === 4 ? 5 : 4.4;
   const px = stage === 0 ? -4 : stage >= 3 ? 2 : 0; // lo sguardo: sfuggente da piccolo, fisso da grande
-  const eyeFill = stage === 4 ? '#ffd7de' : '#fff';
-  const eyes = `<circle cx="46" cy="64" r="${stage === 0 ? 10.5 : 9.5}" fill="${eyeFill}"/><circle cx="74" cy="64" r="${stage === 0 ? 10.5 : 9.5}" fill="${eyeFill}"/>
-    <circle cx="${46 + px}" cy="66" r="${pupil}" fill="${stage === 4 ? '#8a0f2c' : '#15112e'}"/><circle cx="${74 + px}" cy="66" r="${pupil}" fill="${stage === 4 ? '#8a0f2c' : '#15112e'}"/>
+  const eyeFill = '#fff';
+  const eyes = `<circle cx="46" cy="64" r="${stage === 0 ? 10.5 : 9.5}" fill="${eyeFill}" stroke="${ink}" stroke-width="2"/><circle cx="74" cy="64" r="${stage === 0 ? 10.5 : 9.5}" fill="${eyeFill}" stroke="${ink}" stroke-width="2"/>
+    <circle cx="${46 + px}" cy="66" r="${pupil}" fill="${ink}"/><circle cx="${74 + px}" cy="66" r="${pupil}" fill="${ink}"/>
     <circle cx="${44 + px}" cy="62" r="1.6" fill="#fff"/><circle cx="${72 + px}" cy="62" r="1.6" fill="#fff"/>`;
   const mouth = [
     `<path d="M50 86 q3 -3 5 0 t5 0 t5 0 t5 0" stroke="${ink}" stroke-width="3" fill="none" stroke-linecap="round"/>`,
@@ -35,26 +37,24 @@ export function monsterSvg(stage = 2, ratio = 0.3) {
     `<path d="M49 86 L71 86" stroke="${ink}" stroke-width="4" stroke-linecap="round"/>`,
     `<path d="M45 90 Q60 78 75 90" stroke="${ink}" stroke-width="4.5" fill="none" stroke-linecap="round"/>`,
     `<path d="M40 82 Q60 72 80 82 L80 96 Q60 106 40 96 Z" fill="${ink}"/>
-     <path d="M42 83 L47 91 L52 80 L57 90 L62 79 L67 90 L72 80 L77 89 L79 82 Z" fill="#fff"/>
-     <path d="M43 96 L48 89 L53 98 L58 90 L63 99 L68 90 L73 97 L77 91 L78 96 Q60 104 43 96 Z" fill="#fff"/>`,
+     <path d="M42 83 L47 91 L52 80 L57 90 L62 79 L67 90 L72 80 L77 89 L79 82 Z" fill="#fff" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/>
+     <path d="M43 96 L48 89 L53 98 L58 90 L63 99 L68 90 L73 97 L77 91 L78 96 Q60 104 43 96 Z" fill="#fff" stroke="${ink}" stroke-width="1.5" stroke-linejoin="round"/>`,
   ][stage];
   const extra = [
     // goccia di sudore: è un po' spaventato
-    '<path class="drop" d="M90 44 q5 8 0 11 q-5 -3 0 -11z" fill="#8fd3ff"/>',
-    '<path class="drop" d="M88 46 q4 7 0 9 q-4 -2 0 -9z" fill="#8fd3ff" opacity=".8"/>',
+    '<path class="drop" d="M90 44 q5 8 0 11 q-5 -3 0 -11z" fill="#fff" stroke="#1C2B8F" stroke-width="2"/>',
+    '<path class="drop" d="M88 46 q4 7 0 9 q-4 -2 0 -9z" fill="#fff" stroke="#1C2B8F" stroke-width="2"/>',
     '',
-    '<path class="cloud" d="M10 42 q-6 -6 0 -12 q6 -6 0 -12" stroke="#c9c5e8" stroke-width="3" fill="none" opacity=".6" stroke-linecap="round"/>',
-    `<g class="cloud"><path d="M74 6 a10 10 0 0 1 19 -4 a9 9 0 0 1 16 7 a8 8 0 0 1 -2 15 h-29 a9 9 0 0 1 -4 -18z" fill="#4b4f6a"/>
-       <path d="M92 24 l-6 10 h7 l-5 11" stroke="#ffd34d" stroke-width="3" fill="none" stroke-linejoin="round"/></g>
-     <path class="cloud" d="M8 44 q-7 -7 0 -14 q7 -7 0 -14" stroke="#ffb3c2" stroke-width="3" fill="none" opacity=".7" stroke-linecap="round"/>`,
+    '<path class="cloud" d="M10 42 q-6 -6 0 -12 q6 -6 0 -12" stroke="#1C2B8F" stroke-width="2.5" fill="none" stroke-linecap="round"/>',
+    `<g class="cloud"><path d="M74 6 a10 10 0 0 1 19 -4 a9 9 0 0 1 16 7 a8 8 0 0 1 -2 15 h-29 a9 9 0 0 1 -4 -18z" fill="#fff" stroke="#1C2B8F" stroke-width="2.5"/>
+       <path d="M92 24 l-6 10 h7 l-5 11" stroke="#1C2B8F" stroke-width="3" fill="#FFE450" stroke-linejoin="round"/></g>
+     <path class="cloud" d="M8 44 q-7 -7 0 -14 q7 -7 0 -14" stroke="#1C2B8F" stroke-width="2.5" fill="none" stroke-linecap="round"/>`,
   ][stage];
   return `<svg viewBox="0 0 120 120" aria-hidden="true">
     <g transform="translate(60 112) scale(${scale}) translate(-60 -112)"><g class="body ${stage === 0 ? 'tremble' : ''}">
-      <ellipse cx="60" cy="112" rx="34" ry="5" fill="rgba(0,0,0,.25)"/>
-      <path d="${horns}" fill="${c}" stroke="rgba(0,0,0,.2)" stroke-width="2" stroke-linejoin="round"/>
-      <path d="M60 22 C90 22 106 46 106 72 C106 98 86 110 60 110 C34 110 14 98 14 72 C14 46 30 22 60 22 Z" fill="${c}"/>
-      <path d="M60 22 C90 22 106 46 106 72 C106 98 86 110 60 110 C34 110 14 98 14 72 C14 46 30 22 60 22 Z" fill="url(#gl${stage})" opacity=".5"/>
-      <defs><radialGradient id="gl${stage}" cx=".35" cy=".25" r=".7"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs>
+      <path d="M22 113 Q60 109 98 113" stroke="${ink}" stroke-width="2" fill="none" stroke-linecap="round"/>
+      <path d="${horns}" fill="${c}" stroke="${ink}" stroke-width="${LINE[stage]}" stroke-linejoin="round"/>
+      <path d="M60 22 C90 22 106 46 106 72 C106 98 86 110 60 110 C34 110 14 98 14 72 C14 46 30 22 60 22 Z" fill="${c}" stroke="${ink}" stroke-width="${LINE[stage]}"/>
       ${brows}${eyes}${mouth}
     </g></g>${extra}</svg>`;
 }

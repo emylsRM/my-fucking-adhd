@@ -3,7 +3,7 @@
   "appName": "My F*cking ADHD",
   "webDir": "www",
   "android": {
-    "backgroundColor": "#0e0f24"
+    "backgroundColor": "#F5F8FC"
   },
   "plugins": {
     "PushNotifications": {

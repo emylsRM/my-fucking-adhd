@@ -1,10 +1,12 @@
 // Grafici in SVG disegnati alla dimensione reale del contenitore, con tooltip.
-// Palette validata sul fondo scuro delle card (#1b1c45): autonomia / interventi.
+// Colori del diario: autonomia = inchiostro pieno, interventi = evidenziatore con
+// contorno a penna. Si distinguono per luminosità, non solo per tinta.
 import { esc } from './ui.js';
 
-export const C_AUTONOMY = '#1ea88f';
-export const C_INTERVENTION = '#d98a26';
-export const C_MONSTER = '#8b7bff';
+export const C_AUTONOMY = '#1C2B8F';
+export const C_INTERVENTION = '#FFE450';
+export const C_MONSTER = '#1C2B8F';
+const INK = '#1C2B8F';
 
 const DOW = ['dom', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab'];
 const dayLabel = (d) => { const x = new Date(`${d}T12:00:00`); return `${DOW[x.getDay()]} ${x.getDate()}`; };
@@ -47,7 +49,7 @@ function drawColumns(el, series) {
   series.forEach((d, i) => {
     const cx = P.l + band * i + band / 2;
     svg += `<path d="${colPath(cx - cw - 1, y(d.autonomy), cw, y0)}" fill="${C_AUTONOMY}"/>`;
-    svg += `<path d="${colPath(cx + 1, y(d.interventions), cw, y0)}" fill="${C_INTERVENTION}"/>`;
+    svg += `<path d="${colPath(cx + 1, y(d.interventions), cw, y0)}" fill="${C_INTERVENTION}" stroke="${INK}" stroke-width="1.5"/>`;
     if ((n - 1 - i) % every === 0) svg += `<text x="${cx}" y="${H - 8}" text-anchor="middle" class="tick">${esc(dayLabel(d.day))}</text>`;
     svg += `<rect class="hit" data-i="${i}" x="${P.l + band * i}" y="${P.t}" width="${band}" height="${H - P.t - P.b}" fill="transparent"/>`;
   });
@@ -77,10 +79,10 @@ function drawLine(el, series, max = 150) {
       + `<text x="${P.l - 6}" y="${y(v) + 4}" text-anchor="end" class="tick">${v}</text>`;
   }
   const pts = series.map((d, i) => `${x(i).toFixed(1)},${y(d.sp).toFixed(1)}`);
-  svg += `<path d="M${pts.join('L')}L${x(n - 1)},${y(0)}L${x(0)},${y(0)}Z" fill="${C_MONSTER}" opacity=".1"/>`;
+  svg += `<path d="M${pts.join('L')}L${x(n - 1)},${y(0)}L${x(0)},${y(0)}Z" fill="${C_INTERVENTION}" opacity=".45"/>`;
   svg += `<path d="M${pts.join('L')}" fill="none" stroke="${C_MONSTER}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
   const last = series[n - 1];
-  svg += `<circle cx="${x(n - 1)}" cy="${y(last.sp)}" r="4.5" fill="${C_MONSTER}" stroke="var(--card)" stroke-width="2"/>`;
+  svg += `<circle cx="${x(n - 1)}" cy="${y(last.sp)}" r="4.5" fill="${C_INTERVENTION}" stroke="${INK}" stroke-width="2"/>`;
   svg += `<text x="${x(n - 1) + 8}" y="${y(last.sp) + 4}" class="val">${last.sp}</text>`;
   const every = Math.ceil(34 / ((W - P.l - P.r) / Math.max(1, n - 1)));
   series.forEach((d, i) => {
@@ -126,5 +128,5 @@ export function sparkline(values, max = 150) {
   const pts = values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('L');
   return `<svg viewBox="0 0 ${W} ${H}" class="spark-line" aria-hidden="true">
     <path d="M${pts}" fill="none" stroke="${C_MONSTER}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-    <circle cx="${x(n - 1)}" cy="${y(values[n - 1])}" r="3.5" fill="${C_MONSTER}" stroke="var(--card)" stroke-width="2"/></svg>`;
+    <circle cx="${x(n - 1)}" cy="${y(values[n - 1])}" r="4" fill="${C_INTERVENTION}" stroke="${INK}" stroke-width="2"/></svg>`;
 }

@@ -34,7 +34,7 @@ function home(S) {
         <h2>Sei un Guardiano</h2><div class="small muted">Quando qualcuno è bloccato può evocarti con l'incantesimo <b>Adesto, Custos!</b>: ti arriva una notifica qui. Ogni volta che rispondi, il mostro dello stress si rimpicciolisce e guadagni XP.</div></div></div></div>`
       : html`<div class="section-title"><h2>${cur ? 'Adesso' : 'Prossimamente'}</h2></div>
     ${cur ? runNowCard(cur, { summon }) : nextUpCard(d.runs)}`}
-    ${d.toValidate.length ? html`<div class="section-title"><h2>Tocca a te confermare 🤝</h2></div>
+    ${d.toValidate.length ? html`<div class="section-title"><h2>Tocca a te firmare</h2></div>
       <div class="small muted" style="margin:-.3rem 0 .6rem">Anche i grandi fanno missioni: dai tu l'ok!</div>
       ${d.toValidate.map(validateCard)}` : ''}
     <div class="section-title"><h2>La squadra contro lo stress</h2></div>
@@ -81,7 +81,7 @@ function rewards(S) {
     ${d.rewards.length ? d.rewards.map((r) => html`<div class="card reward">
       <div class="ri">${r.icon}</div>
       <div class="grow"><h3>${r.title}</h3>
-        ${gems >= r.cost ? html`<div class="small" style="color:var(--teal);font-weight:800">Puoi sbloccarlo!</div>`
+        ${gems >= r.cost ? html`<div class="small"><b style="background:var(--hl);padding:0 .3em">Puoi sbloccarlo!</b></div>`
           : html`<div class="bar thin" style="margin-top:.4rem"><i style="--p:${(gems / r.cost).toFixed(3)}"></i></div>
             <div class="tiny muted" style="margin-top:.25rem">Mancano ${r.cost - gems} 💎</div>`}</div>
       <button class="btn sm ${gems >= r.cost ? 'go' : ''}" data-act="redeem" data-id="${r.id}" data-title="${r.title}" data-cost="${r.cost}" ${gems >= r.cost ? '' : 'disabled'}>${r.cost} 💎</button>

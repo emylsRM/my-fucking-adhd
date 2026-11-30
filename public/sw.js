@@ -1,5 +1,5 @@
 // Service worker: notifiche push, azioni rapide dalle notifiche, cache dell'interfaccia.
-const CACHE = 'mfadhd-v2';
+const CACHE = 'mfadhd-v3';
 const SHELL = [
   '/', '/css/app.css', '/manifest.webmanifest', '/icons/icon-192.png',
   '/js/app.js', '/js/api.js', '/js/config.js', '/js/charts.js', '/js/ui.js', '/js/components.js', '/js/child.js', '/js/parent.js', '/js/monster.js', '/js/guide.js',
