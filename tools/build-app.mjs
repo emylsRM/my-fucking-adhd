@@ -34,4 +34,5 @@ fs.writeFileSync(idx, fs.readFileSync(idx, 'utf8')
   .replace('<script type="module" src="/js/app.js"></script>', '<script src="/js/native-bundle.js"></script>\n  <script type="module" src="/js/app.js"></script>'));
 fs.rmSync(path.join(WWW, 'manifest.webmanifest'), { force: true });
 
-console.log(`app/www pronta${serverUrl ? ` (server: ${serverUrl})` : ' (server da inserire al primo avvio)'}, notifiche FCM: ${fcm ? 'sì' : 'no'}`);
+// L'indirizzo non va nei log: il repository (e quindi i log delle Actions) può essere pubblico.
+console.log(`app/www pronta (${serverUrl ? 'server incluso' : 'server da inserire al primo avvio'}), notifiche FCM: ${fcm ? 'sì' : 'no'}`);

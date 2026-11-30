@@ -5,6 +5,8 @@ import { PushNotifications } from '@capacitor/push-notifications';
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import { Share } from '@capacitor/share';
 import { Filesystem, Directory } from '@capacitor/filesystem';
+import { App } from '@capacitor/app';
+import { Browser } from '@capacitor/browser';
 
 window.MFANative = {
   platform: Capacitor.getPlatform(),
@@ -23,6 +25,36 @@ window.MFANative = {
     if (!user) return null;
     const { token } = await FirebaseAuthentication.getIdToken();
     return token || null;
+  },
+
+  // Accesso con Google passando da una scheda di Chrome (non servono SHA-1 né
+  // google-services.json): la pagina del server rimanda all'app con mfadhd://accesso?code=…
+  // Restituisce il codice monouso, oppure null se la scheda viene chiusa.
+  googleViaBrowser(url) {
+    return new Promise((resolve, reject) => {
+      let done = false;
+      const subs = [];
+      const finish = (code) => {
+        if (done) return;
+        done = true;
+        subs.forEach((s) => s.remove());
+        Browser.close().catch(() => { /* già chiusa */ });
+        resolve(code);
+      };
+      Promise.all([
+        App.addListener('appUrlOpen', (e) => {
+          try {
+            const u = new URL(e.url);
+            if (u.protocol === 'mfadhd:' && u.host === 'accesso') finish(u.searchParams.get('code'));
+          } catch { /* link non nostro */ }
+        }),
+        // Scheda chiusa senza completare: aspetta un attimo, il link di ritorno può arrivare dopo.
+        Browser.addListener('browserFinished', () => setTimeout(() => finish(null), 1500)),
+      ]).then((s) => {
+        subs.push(...s);
+        return Browser.open({ url, presentationStyle: 'fullscreen' });
+      }).catch((e) => { done = true; subs.forEach((s) => s.remove()); reject(e); });
+    });
   },
 
   async logoutGoogle() {
@@ -51,7 +83,7 @@ window.MFANative = {
     if (p.receive !== 'granted') return false;
     await PushNotifications.createChannel({
       id: 'mfa_alarm', name: 'Promemoria missioni', description: 'Il promemoria all\'orario della missione',
-      importance: 5, sound: 'alarm', vibration: true, visibility: 1, lights: true, lightColor: '#8B7BFF',
+      importance: 5, sound: 'alarm', vibration: true, visibility: 1, lights: true, lightColor: '#1C2B8F',
     });
     await PushNotifications.createChannel({
       id: 'mfa_default', name: 'Messaggi e conferme', description: 'Conferme, lodi e premi', importance: 3, visibility: 1,

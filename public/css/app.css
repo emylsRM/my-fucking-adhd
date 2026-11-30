@@ -262,6 +262,7 @@ textarea.input { width: 100%; padding: .6rem .7rem; font-size: 1.02rem; backgrou
 .chip-btn.on { background: var(--hl); }
 
 /* ---------- Accesso ---------- */
+[hidden] { display: none !important; }
 .splash { min-height: 72vh; display: grid; align-content: center; gap: 1.2rem; }
 .splash > .btn.ghost.sm { justify-self: start; border: 0; padding-left: 0; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
 .splash.center > .btn.ghost.sm { justify-self: center; }

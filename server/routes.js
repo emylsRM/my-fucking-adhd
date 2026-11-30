@@ -126,12 +126,71 @@ async function firebaseUser(req) {
   const allowed = loginAllowed(key);
   if (!allowed.ok) throw E.httpError(429, `Troppi tentativi: riprova tra ${allowed.wait} secondi`);
   try {
-    return await verifyFirebaseIdToken(idTokenOf(req));
+    const t = idTokenOf(req);
+    return t.startsWith(TICKET_PREFIX) ? ticketUser(t) : await verifyFirebaseIdToken(t);
   } catch (e) {
     loginFailed(key);
     throw e;
   }
 }
+
+// ---------- Accesso Google dell'app Android (passando dal browser) ----------
+// L'app apre /accesso-app.html in una scheda di Chrome con la sfida PKCE (sha256 di un
+// segreto che resta nel telefono). La pagina fa entrare con Google, il server verifica
+// il token Firebase e lascia un codice monouso che torna all'app; solo l'app che conosce
+// il segreto può riscattarlo. Così non servono SHA-1 né google-services.json.
+const TICKET_PREFIX = 'mfat_';
+const CODE_TTL = 5 * 60_000;
+const TICKET_TTL = 24 * 3600_000;
+const sha = (v) => crypto.createHash('sha256').update(String(v)).digest();
+const b64url = (buf) => Buffer.from(buf).toString('base64url');
+const B64URL_43 = /^[A-Za-z0-9_-]{43}$/;
+
+function ticketUser(t) {
+  const row = t.length < 80 && db.prepare("SELECT * FROM google_handoffs WHERE hash = ? AND kind = 'ticket' AND expires_at > ?").get(b64url(sha(t)), Date.now());
+  if (!row) throw E.httpError(401, 'Accesso scaduto: rientra con Google');
+  return { uid: row.uid, email: row.email, name: row.name, picture: row.picture };
+}
+
+api.post('/auth/handoff', async (req, res) => {
+  if (needsSetup()) throw E.httpError(409, 'La famiglia non è ancora stata creata');
+  const challenge = String(req.body?.challenge || '');
+  if (!B64URL_43.test(challenge)) throw bad('Richiesta non valida: riapri l\'accesso dall\'app');
+  if (String(req.body?.idToken || '').startsWith(TICKET_PREFIX)) throw bad('Serve l\'accesso con Google');
+  const g = await firebaseUser(req);
+  const code = crypto.randomBytes(32).toString('base64url');
+  db.prepare(`INSERT INTO google_handoffs(hash, kind, challenge, uid, email, name, picture, expires_at)
+              VALUES (?, 'code', ?, ?, ?, ?, ?, ?)`)
+    .run(b64url(sha(code)), challenge, g.uid, g.email, g.name.slice(0, 80), g.picture.slice(0, 1000), Date.now() + CODE_TTL);
+  res.json({ ok: true, code });
+});
+
+api.post('/auth/handoff/redeem', (req, res) => {
+  const key = `${req.ip}|handoff`;
+  const allowed = loginAllowed(key);
+  if (!allowed.ok) throw E.httpError(429, `Troppi tentativi: riprova tra ${allowed.wait} secondi`);
+  const code = String(req.body?.code || '');
+  const verifier = String(req.body?.verifier || '');
+  const hash = B64URL_43.test(code) ? b64url(sha(code)) : '';
+  const row = hash && db.prepare("SELECT * FROM google_handoffs WHERE hash = ? AND kind = 'code'").get(hash);
+  if (row) db.prepare('DELETE FROM google_handoffs WHERE hash = ?').run(hash);
+  const proof = Buffer.from(b64url(sha(verifier)));
+  const ok = row && row.expires_at > Date.now() && /^[A-Za-z0-9_-]{43,128}$/.test(verifier) &&
+    proof.length === Buffer.byteLength(row.challenge) && crypto.timingSafeEqual(proof, Buffer.from(row.challenge));
+  if (!ok) {
+    loginFailed(key);
+    throw E.httpError(401, 'Accesso Google scaduto o non valido: riprova');
+  }
+  loginSucceeded(key);
+  const g = { uid: row.uid, email: row.email, name: row.name, picture: row.picture };
+  const m = linkedMember(g);
+  if (m) return res.json({ ok: true, token: createSession(res, req, m.id), member: { id: m.id, name: m.name } });
+  // Non ancora in squadra: biglietto per "Chi sei?" (richiesta, attesa, collegamento al profilo).
+  const ticket = TICKET_PREFIX + crypto.randomBytes(32).toString('base64url');
+  db.prepare(`INSERT INTO google_handoffs(hash, kind, uid, email, name, picture, expires_at) VALUES (?, 'ticket', ?, ?, ?, ?, ?)`)
+    .run(b64url(sha(ticket)), g.uid, g.email, g.name, g.picture, Date.now() + TICKET_TTL);
+  res.json({ ...joinInfo(g), ticket });
+});
 
 // Profilo già collegato a questo account Google? (anche solo per email, dalle versioni precedenti)
 function linkedMember(g) {

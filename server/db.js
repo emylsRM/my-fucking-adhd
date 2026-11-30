@@ -195,6 +195,19 @@ CREATE TABLE IF NOT EXISTS fcm_tokens (
   created_at INTEGER NOT NULL
 );
 
+-- Accesso Google dall'app Android passando dal browser: codice monouso legato alla
+-- sfida PKCE dell'app ('code', pochi minuti) e biglietto per finire l'ingresso ('ticket').
+CREATE TABLE IF NOT EXISTS google_handoffs (
+  hash        TEXT PRIMARY KEY,                  -- sha256 del codice o del biglietto
+  kind        TEXT NOT NULL CHECK (kind IN ('code','ticket')),
+  challenge   TEXT,
+  uid         TEXT NOT NULL,
+  email       TEXT NOT NULL,
+  name        TEXT NOT NULL DEFAULT '',
+  picture     TEXT NOT NULL DEFAULT '',
+  expires_at  INTEGER NOT NULL
+);
+
 -- Richieste di ingresso in famiglia (primo accesso con Google): le approva un genitore.
 CREATE TABLE IF NOT EXISTS join_requests (
   id          INTEGER PRIMARY KEY,

@@ -202,22 +202,40 @@ on('push-dismiss', () => { S.pushDismissed = true; store.set('sessionStorage', '
 
 // ---------- Accesso con Google (Firebase) e ingresso in famiglia ----------
 const firebaseCfg = () => S.status?.firebase || null;
-// Nell'app serve la configurazione Firebase dentro l'APK (google-services.json).
-const googleAvailable = () => !!firebaseCfg() && !IS_DEMO && (!IS_NATIVE || BUILD.fcm);
+// Nell'app l'accesso passa da una scheda di Chrome (accesso-app.html): non serve nulla dentro l'APK.
+const googleAvailable = () => !!firebaseCfg() && !IS_DEMO;
 let fbWeb = null;
 const firebaseWeb = () => (fbWeb ||= import('/vendor/firebase-auth.js'));
 
 // fresh=true: token dell'utente già entrato (rinnovato da Firebase), senza aprire la scelta dell'account.
+// Nell'app al posto del token Firebase c'è il biglietto dato dal server dopo l'accesso dal browser.
 async function googleIdToken({ fresh = false } = {}) {
-  if (IS_NATIVE) return fresh ? native().googleIdToken() : native().googleLogin();
+  if (IS_NATIVE) {
+    if (!S.googleTicket) throw Object.assign(new Error('Accesso scaduto: rientra con Google'), { status: 401 });
+    return S.googleTicket;
+  }
   const m = await firebaseWeb();
   return fresh ? m.currentIdToken(firebaseCfg()) : m.googleSignIn(firebaseCfg());
+}
+
+const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+// App Android: Google in una scheda di Chrome, poi il codice monouso torna qui. Il codice
+// vale solo con il segreto (verifier) che resta in questa schermata: sfida PKCE.
+async function googleViaBrowser() {
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const challenge = b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))));
+  const code = await native().googleViaBrowser(`${CONFIG.serverUrl}/accesso-app.html#c=${challenge}`);
+  if (!code) throw new Error('Accesso Google annullato');
+  const r = await api.handoffRedeem(code, verifier);
+  S.googleTicket = r.ticket || null;
+  return r;
 }
 
 async function googleSignOut() {
   clearInterval(joinTimer);
   try {
-    if (IS_NATIVE) await native()?.logoutGoogle?.();
+    if (IS_NATIVE) S.googleTicket = null;
     else if (firebaseCfg() && fbWeb) await (await firebaseWeb()).googleSignOut(firebaseCfg());
   } catch { /* già uscito */ }
 }
@@ -230,9 +248,13 @@ const ROLE_CARDS = [
 ];
 
 on('google-firebase', async () => {
-  const idToken = await googleIdToken();
-  if (!idToken) throw new Error('Accesso Google annullato');
-  const r = await api.firebaseLogin(idToken);
+  let r;
+  if (IS_NATIVE) r = await googleViaBrowser();
+  else {
+    const idToken = await googleIdToken();
+    if (!idToken) throw new Error('Accesso Google annullato');
+    r = await api.firebaseLogin(idToken);
+  }
   if (!r.needsJoin) { await enterApp(); return; }
   S.join = {
     profile: r.profile, profiles: r.profiles || [], role: r.request?.role || null,
@@ -296,9 +318,22 @@ function startJoinPolling() {
   clearInterval(joinTimer);
   joinTimer = setInterval(() => run(async () => {
     if (S.screen !== 'join' || S.join?.mode !== 'wait') { clearInterval(joinTimer); return; }
-    const t = await googleIdToken({ fresh: true });
-    if (!t) return;
-    const r = await api.joinStatus(t);
+    let r;
+    try {
+      const t = await googleIdToken({ fresh: true });
+      if (!t) return;
+      r = await api.joinStatus(t);
+    } catch (err) {
+      if (err.status !== 401) throw err;
+      // Biglietto scaduto (app) o uscito da Google: si rientra dalla schermata iniziale.
+      clearInterval(joinTimer);
+      S.join = null;
+      S.googleTicket = null;
+      S.screen = 'picker';
+      render();
+      toast('Rientra con Google', 'L\'accesso è scaduto: tocca di nuovo "Accedi con Google".');
+      return;
+    }
     if (r.status === 'approved') {
       clearInterval(joinTimer);
       S.join = null;
@@ -457,13 +492,10 @@ function pickerView() {
       ${serverBtn}
     </div>`;
   }
-  const note = firebaseCfg() && IS_NATIVE && !BUILD.fcm
-    ? html`<div class="small muted center">L'accesso con Google arriva con la prossima versione dell'app: per ora entra con il PIN.</div>` : '';
   return html`<div class="splash">
     <div><div class="logo">${{ __html: LOGO }}</div><div class="muted">${st.family}</div></div>
     ${firebaseCfg() ? '' : googleBlock()}
     ${!firebaseCfg() && st.googleClientId ? html`<div class="small muted center">oppure scegli il profilo ed entra con il PIN</div>` : ''}
-    ${note}
     <h2>Chi gioca?</h2>
     ${profilesGrid(st.members)}
     ${serverBtn}

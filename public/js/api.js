@@ -41,6 +41,7 @@ export const api = {
   login: (member_id, pin) => post('/login', { member_id, pin }),
   googleLogin: (credential) => post('/auth/google', { credential }),
   firebaseLogin: (idToken) => post('/auth/firebase', { idToken }),
+  handoffRedeem: (code, verifier) => post('/auth/handoff/redeem', { code, verifier }),
   joinRequest: (idToken, role, name, avatar) => post('/join/request', { idToken, role, name, avatar }),
   joinStatus: (idToken) => post('/join/status', { idToken }),
   joinLink: (idToken, member_id, pin) => post('/join/link', { idToken, member_id, pin }),

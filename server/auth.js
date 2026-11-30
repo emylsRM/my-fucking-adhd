@@ -148,4 +148,5 @@ export function loginSucceeded(key) {
 
 export function cleanupSessions() {
   db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
+  db.prepare('DELETE FROM google_handoffs WHERE expires_at < ?').run(Date.now());
 }
