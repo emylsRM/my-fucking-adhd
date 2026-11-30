@@ -400,6 +400,7 @@ async function enterApp() {
   S.screen = 'main';
   S.tab = S.data.me.role === 'parent' ? 'board' : 'home';
   render();
+  window.scrollTo(0, 0); // si entra dall'alto, anche se la schermata d'accesso era scorsa
   rebindPush();
   registerNativePush(false).catch(() => {});
   await checkInbox();
@@ -482,7 +483,8 @@ function profilesGrid(members, act = 'pick') {
 
 function pickerView() {
   const st = S.status;
-  const serverBtn = IS_NATIVE ? html`<button class="btn ghost sm" data-act="change-server">Server: ${CONFIG.serverUrl}</button>` : '';
+  // L'indirizzo non si mostra: è già dentro l'app. Resta solo la possibilità di cambiarlo.
+  const serverBtn = IS_NATIVE ? html`<button class="btn ghost sm" data-act="change-server">Cambia server</button>` : '';
   if (googleAvailable()) {
     return html`<div class="splash">
       <div><div class="logo">${{ __html: LOGO }}</div><div class="muted">${st.family}</div></div>

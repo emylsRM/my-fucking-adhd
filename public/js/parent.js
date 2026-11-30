@@ -14,6 +14,7 @@ export const PARENT_TABS = [
   { id: 'family', icon: '⚙️', label: 'Famiglia' },
 ];
 
+const JOIN_ROLE = { parent: 'genitore', child: 'figlio o figlia, con le sue missioni', helper: 'Guardiano (fratello o sorella)' };
 const players = (d) => d.members.filter((m) => m.role === 'child' || m.plays);
 const kids = (d) => d.members.filter((m) => m.role === 'child');
 
@@ -32,6 +33,15 @@ function board(S) {
       <button class="btn sm primary" data-act="encourage">💌 Incoraggia</button>
     </div>
     ${pushBanner(S)}
+
+    ${p.joinRequests?.length ? html`<div class="section-title"><h2>Chiedono di entrare (${p.joinRequests.length})</h2></div>
+      <div class="small muted" style="margin:-.3rem 0 .6rem">Controlla l'email: accogli solo chi conosci.</div>
+      ${p.joinRequests.map((r) => html`<div class="card join-req"><div class="row"><div class="avatar sm">${r.avatar}</div>
+        <div class="grow"><h3>${r.name}</h3><div class="tiny muted">${r.email} · ${ago(r.created_at)}</div></div></div>
+        <p class="small">Vuole entrare come <b>${JOIN_ROLE[r.role] || r.role}</b>.</p>
+        <div class="btn-row"><button class="btn primary" data-act="join-approve" data-id="${r.id}">Accogli</button>
+        <button class="btn ghost" data-act="join-decline" data-id="${r.id}">Rifiuta</button></div>
+        <button class="btn sm ghost link" data-act="join-as" data-id="${r.id}">È già in famiglia? Collegalo al suo profilo</button></div>`)}` : ''}
 
     ${d.toValidate.length ? html`<div class="section-title"><h2>Da firmare (${d.toValidate.length})</h2></div>
       <div class="small muted" style="margin:-.3rem 0 .6rem">Conferma presto: il rinforzo funziona meglio se arriva subito.</div>
@@ -351,6 +361,26 @@ export function parentActions(on, ctx) {
   on('excuse', async (ds) => {
     await api.excuse(ds.id);
     toast('Giustificata per oggi 💤', 'Nessuna penalità: anche saper rinunciare è una scelta educativa.');
+    ctx.refresh();
+  });
+  on('join-approve', async (ds) => {
+    await api.approveJoin(ds.id);
+    toast('Benvenuto in squadra', 'Sul suo telefono entra da solo tra pochi secondi.');
+    ctx.refresh();
+  });
+  on('join-decline', async (ds) => { await api.declineJoin(ds.id); toast('Richiesta rifiutata'); ctx.refresh(); });
+  on('join-as', (ds) => {
+    const d = ctx.S.data;
+    const r = d.parent.joinRequests.find((x) => String(x.id) === String(ds.id));
+    const others = d.members.filter((m) => m.id !== d.me.id);
+    openModal(`Chi è ${r?.name || ''}?`, html`<p class="small muted">Il suo account Google viene collegato al profilo che scegli: punti, missioni e storico restano quelli.</p>
+      <div class="profiles">${others.map((m) => html`<button class="profile" data-act="join-as-pick" data-id="${ds.id}" data-m="${m.id}">
+        <span class="avatar">${m.avatar}</span>${m.name}</button>`)}</div>`);
+  });
+  on('join-as-pick', async (ds) => {
+    await api.approveJoin(ds.id, { member_id: Number(ds.m) });
+    closeModal();
+    toast('Account collegato', 'Da ora entra con Google nel suo profilo.');
     ctx.refresh();
   });
   on('redemption', async (ds) => {

@@ -266,6 +266,7 @@ textarea.input { width: 100%; padding: .6rem .7rem; font-size: 1.02rem; backgrou
 .splash { min-height: 72vh; display: grid; align-content: center; gap: 1.2rem; }
 .splash > .btn.ghost.sm { justify-self: start; border: 0; padding-left: 0; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
 .splash.center > .btn.ghost.sm { justify-self: center; }
+.card.join-req .btn.link { border: 0; padding-left: 0; text-decoration: underline; text-underline-offset: 4px; margin-top: .3rem; }
 .logo { font-size: 2.7rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.05; }
 .logo span { display: block; font-family: var(--hand); font-weight: 400; font-size: .5em; color: var(--ink); transform: rotate(-2deg); transform-origin: left; letter-spacing: 0; }
 .logo b { background: linear-gradient(transparent 18%, var(--hl) 18%, var(--hl) 88%, transparent 88%); padding: 0 .12em; }
