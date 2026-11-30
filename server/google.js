@@ -35,13 +35,21 @@ export async function verifyGoogleIdToken(idToken) {
 // ---------- Accesso con Google tramite Firebase Authentication ----------
 // FIREBASE_WEB_CONFIG = la configurazione "app web" del progetto Firebase (JSON con
 // apiKey, authDomain, projectId, appId): sono valori pubblici, servono al browser.
+// Accetta JSON oppure il blocco `const firebaseConfig = { ... }` copiato così com'è dalla console.
+function parseWebConfig(raw) {
+  try { return JSON.parse(raw); } catch { /* non è JSON: proviamo il blocco JavaScript */ }
+  const c = {};
+  for (const m of raw.matchAll(/["']?(apiKey|authDomain|projectId|appId)["']?\s*:\s*["']([^"']+)["']/g)) c[m[1]] = m[2];
+  return c;
+}
+
 export function firebaseWebConfig() {
-  try {
-    const c = JSON.parse(process.env.FIREBASE_WEB_CONFIG || 'null');
-    if (c?.apiKey && c?.projectId) {
-      return { apiKey: c.apiKey, authDomain: c.authDomain || `${c.projectId}.firebaseapp.com`, projectId: c.projectId, appId: c.appId || '' };
-    }
-  } catch { /* configurazione non valida: accesso Firebase disattivato */ }
+  const raw = (process.env.FIREBASE_WEB_CONFIG || '').trim();
+  if (!raw) return null;
+  const c = parseWebConfig(raw);
+  if (c?.apiKey && c?.projectId) {
+    return { apiKey: c.apiKey, authDomain: c.authDomain || `${c.projectId}.firebaseapp.com`, projectId: c.projectId, appId: c.appId || '' };
+  }
   return null;
 }
 const firebaseProjectId = () => process.env.FIREBASE_PROJECT_ID || firebaseWebConfig()?.projectId || '';
